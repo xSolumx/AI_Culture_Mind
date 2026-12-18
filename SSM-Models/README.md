@@ -210,13 +210,20 @@
 > [SM75 runtime ledger](hybrid_memory_v1_4/SM75_NATIVE_RUNTIME.md), and
 > [current model inventory](MODEL_STATUS.md).
 
+> **2026-12-18 Pure Exceptional Delta SSM v1.3.2.**
+> The [two-layer cohort, 4K probes and storage correction](pure_f4_delta_ssm_v1_3/LEAN_E6_RESULTS.md)
+> separate the effect of scalar decay from the E6 action. Decay alone
+> wins all three local comparisons. Mamba-2 leads all three seeds.
+> The repaired model retains 6,624 cache bytes after a 4K prefix.
+> Eager decode still takes 1.67x Mamba-2 time.
+
 > **2026-08-26 Pure Exceptional Delta SSM v1.3.2 cheap transport.**
 > F4/E6 canonical coordinates of the second kind now execute through exact
 > small-block primitive actions and fused recurrent/parallel sparse-event Delta
 > backends built for SM75.  At one E6 event per 32 tokens, the representative
 > 0.68M-parameter training arm passes matched time and peak-memory gates against
 > official Mamba-2.  A lean matched arm also beats Mamba-2 on 4K prefill and
-> uses 1.38% of its recurrent cache; active/dead decode is 0.998x, although the
+> has 1.38% of its logical cache payload. Active/dead decode is 0.998x, although the
 > complete eager one-token host is still 1.70x slower.  The earlier quality
 > host beats its dead-action control in 2/3 text seeds by 0.0073 mean bpb but
 > loses all three Mamba quality seeds.  The long-training ladder, fused decode,

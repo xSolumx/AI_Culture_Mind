@@ -2,7 +2,7 @@
 
 **Research author:** Hayden Austin
 
-**Last reconciled:** 2026-08-26
+**Last reconciled:** 2026-12-18
 
 ## Scope
 
@@ -22,8 +22,8 @@ repaired Delta memory. F4 and E6 pass controlled hidden-action learning gates,
 but official fused Mamba-2 wins every matched exact-SM75 natural-text seed.
 Dense exceptional action is therefore not promoted.  Version 1.3.2 adds exact
 canonical primitive products and a fused sparse-event recurrence: the
-exceptional action path now passes its SM75 cost gate, while the complete model
-still misses the separate Mamba-2 systems gate. E7(-25) requires a new
+exceptional action path passes its SM75 cost gate. Representative training
+passes at B32/L128, while cached decode misses the Mamba-2 gate. E7(-25) requires a new
 56D Freudenthal carrier and E8(-24) a 248D adjoint carrier; neither is silently
 approximated on the Albert state.
 
@@ -175,12 +175,11 @@ approximated on the Albert state.
 - Pure Exceptional Delta v1.3.2 removes dense matrix exponentials from the
   promoted research path.  Exact canonical F4/E6 block products and a fused
   sparse-event Delta kernel pass representative SM75 training time and memory
-  at density 1/32.  A lean matched arm also beats Mamba-2 on 4K bulk and cache-
-  building prefill, with 1.38% of its recurrent cache; active/dead decode is
-  0.998x, but the complete eager decode host is 1.70x slower.  The persistent
-  long-training ladder remains failed, and the earlier quality host loses all
-  three Mamba seeds.  This is a transport/backend promotion rather than a full
-  language-model promotion.
+  at density 1/32. The [two-layer study](../../SSM-Models/pure_f4_delta_ssm_v1_3/LEAN_E6_RESULTS.md)
+  confirms faster 4K prefill with 1.38% of Mamba-2's retained cache after
+  repair. Decode takes 1.67x Mamba-2 time. Full E6 loses to scalar decay
+  and Mamba-2 on all three fresh text seeds. The long-training ladder
+  remains open.
 - Hybrid Memory v1.4/v1.4.5 is a separate active model workspace. Its G15A
   exact SM75/FP32 primary cohort passes across three seeds: full Spin `S`
   reaches 1.0 symmetry macro versus 0.2 for commuting `C` and 0.1 for `I` and

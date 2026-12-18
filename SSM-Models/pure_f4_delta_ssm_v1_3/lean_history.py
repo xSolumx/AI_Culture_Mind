@@ -106,6 +106,8 @@ def run(report_path: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--report", type=Path,
+                        default=ROOT / "artifacts" / "lean_e6_quality_sm75_2026-12-18.json")
     args = parser.parse_args()
-    result = run(ROOT / "artifacts" / "lean_e6_quality_sm75_2026-12-18.json")
+    result = run(args.report)
     write_json(args.output, result)

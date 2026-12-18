@@ -6,6 +6,11 @@
 
 **Version:** Pure Exceptional Delta SSM v1.3.2
 
+**2026-12-18 correction.** The original cache measurement below counts tensor
+elements. The returned views retained 6,910,752 bytes after a 4K prefill.
+The [storage repair and new text cohort](LEAN_E6_RESULTS.md) verify the
+6,624-byte footprint after the fix and separate scalar decay from transport.
+
 ## Bottom line
 
 The dense exceptional action was an implementation failure, not an unavoidable
@@ -20,8 +25,8 @@ occupancy when a fixed 4,096-token update is reshaped from `(B,L)=(32,128)` to
 `(1,4096)`.  The exact parallel chunk scan cuts the hardest development cell
 from `563.57 ms` to `172.59 ms`, but a clean all-context Mamba promotion has
 not passed.  In true cached inference, active E6 is indistinguishable from its
-dead-action control (`0.998x`) and uses only `1.38%` of Mamba-2's recurrent
-cache.  Bulk and cache-building prefill pass against Mamba-2, while the
+dead-action control (`0.998x`) and has `1.38%` of Mamba-2's logical cache
+payload. Bulk and cache-building prefill pass against Mamba-2, while the
 complete eager one-token host is still `1.70x` slower and fails decode
 promotion.
 
@@ -226,14 +231,13 @@ and 64 timed decode tokens.
 | bulk no-cache prefill | `10.107 ms` | `9.840 ms` | `14.215 ms` | **`0.711x`** |
 | cache-building prefill | `10.409 ms` | `9.910 ms` | `27.998 ms` | **`0.372x`** |
 | cached one-token decode | `2.392 ms` | `2.397 ms` | `1.408 ms` | `1.700x` |
-| recurrent cache | `6,624 B` | `6,624 B` | `481,280 B` | **`0.0138x`** |
+| logical cache payload | `6,624 B` | `6,624 B` | `481,280 B` | **`0.0138x`** |
 
 Bulk prefill, cache-building prefill, and parameter gates pass.  Streaming
 decode fails the `1.25x` Mamba threshold, even though active/dead decode is
 `0.998x`.  The exceptional action is therefore not the decode bottleneck;
-the unfused eager host around the recurrent state is.  The lean host is a
-systems arm only and must receive its own natural-text cohort before any
-quality claim transfers to it.
+the unfused eager host around the recurrent state is. The separate lean
+text cohort subsequently [failed the quality comparison](LEAN_E6_RESULTS.md).
 
 ## Failed first integration
 
@@ -264,8 +268,7 @@ Not yet supported or promoted:
 - G2/Spin(7)/Spin(8)/Spin(9) primitive kernels through this interface;
 - a clean all-context pass for the parallel chunked training scan;
 - a fused complete one-token decode path competitive with Mamba-2;
-- natural-text quality superiority over Mamba-2 or a quality result for the
-  lean two-layer systems host;
+- natural-text quality superiority over Mamba-2 on either host;
 - E7(-25) or E8(-24) carriers.
 
 ## Fresh-seed natural-text result

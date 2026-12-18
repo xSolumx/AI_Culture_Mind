@@ -131,3 +131,8 @@ cache-building prefill, and recurrent-cache gates, while failing one-token
 decode at `1.70x` Mamba-2.  Neither arm has completed a fresh matched text
 cohort.  The `2.955639` bpb result above belongs specifically to the earlier
 Jordan/invariant host and cannot be transferred to the lean systems arm.
+
+**2026-12-18 update.** The [lean cohort and checkpoint replays](LEAN_E6_RESULTS.md)
+now cover the two-layer model. Scalar decay alone wins all three comparisons
+with full E6. Mamba-2 wins every seed. The August dead-action comparison
+measured the combined effects of transport and scalar contraction.

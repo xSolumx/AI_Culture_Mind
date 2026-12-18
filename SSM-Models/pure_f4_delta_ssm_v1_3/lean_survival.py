@@ -111,8 +111,7 @@ def measure(row, seed, valid):
     return result
 
 
-def run():
-    source = ROOT / "artifacts" / "lean_e6_quality_sm75_2026-12-18.json"
+def run(source: Path):
     report = json.loads(source.read_text(encoding="utf-8"))
     start = revision()
     valid, digest = tiny_shakespeare_bytes("validation", offline=True)
@@ -120,6 +119,8 @@ def run():
     if env != report["training"]["environment"] or digest != report["training"]["validation_sha256"]:
         raise ValueError("runtime or validation data changed")
     rows = {(c["config"]["seed"], c["row"]["name"]): c["row"] for c in report["cells"]}
+    if len(rows) != len(report["cells"]) or set(rows) != {(s, a) for s in SEEDS for a in ARMS}:
+        raise ValueError("incomplete or duplicate rows")
     results = {}
     for seed in SEEDS:
         results[seed] = {}
@@ -138,4 +139,7 @@ def run():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    write_json(parser.parse_args().output, run())
+    parser.add_argument("--report", type=Path,
+                        default=ROOT / "artifacts" / "lean_e6_quality_sm75_2026-12-18.json")
+    args = parser.parse_args()
+    write_json(args.output, run(args.report))
