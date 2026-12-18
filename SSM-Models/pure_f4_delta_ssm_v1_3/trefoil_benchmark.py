@@ -42,6 +42,18 @@ def load_reports(root):
     if (long["arm"], long["seed"], long["steps"], long["tokens"]) != ("mamba3", 3109, 6000, 12288000):
         raise ValueError("unexpected extended run")
     rows["extended_3109"] = long
+    for seed in SEEDS:
+        for folder, arm, teacher in (("distilled", "mamba3", "independent"),
+                                     ("shared", "student", "future")):
+            if folder == "shared" and seed != 3109:
+                continue
+            paired = rows[f"{arm}_{seed}"]
+            row = json.loads((root / folder / f"{arm}_{seed}.json").read_text())
+            if (any(row[k] != paired[k] for k in ("arm", "seed", "training_target_sha256",
+                                                   "tokens", "steps", "cfg", "parameters"))
+                    or row["teacher_sha256"] != rows[f"{teacher}_{seed}"]["checkpoint_sha256"]):
+                raise ValueError("incorrect distillation control")
+            rows[f"{folder}_{seed}"] = row
     for k in ("train_sha256", "validation_sha256", "optimizer"):
         if len({r[k] for r in rows.values()}) != 1:
             raise ValueError("inconsistent " + k)
@@ -129,13 +141,16 @@ def timing(root):
     results = {}
     for seed in SEEDS:
         arms = list(REPEAT) if seed == 3109 else ["student", "mamba3"]
+        arms.append("distilled")
         if seed == 3119:
             arms.reverse()
         if seed == 3109:
             arms += ["single", "future"]
         for arm in arms:
-            model = restore(root / "cohort", arm, seed)
-            for fused in ([False] if arm == "mamba3" else ([False, True] if seed == 3109 else [True])):
+            model = (restore(root / "distilled", "mamba3", seed) if arm == "distilled"
+                     else restore(root / "cohort", arm, seed))
+            modes = [False, True] if seed == 3109 else [True]
+            for fused in (modes if isinstance(model, Trefoil) else [False]):
                 key = f"{arm}_{seed}" + ("_fused" if fused else "")
                 result = measure(model, stream, fused=fused)
                 results[key] = result
@@ -150,7 +165,8 @@ def evaluate(root):
     rows = load_reports(root)
     test, digest = tiny_shakespeare_bytes("test", offline=True)
     for key, row in rows.items():
-        folder = "extended" if key.startswith("extended") else "cohort"
+        name = key.split("_")[0]
+        folder = name if name in ("extended", "shared", "distilled") else "cohort"
         model = restore(root / folder, row["arm"], row["seed"])
         row["test"] = {str(length): score(model, test, length) for length in (256, 128)}
         print(key, [entry["bpb"][-1] for entry in row["test"].values()], flush=True)
@@ -158,7 +174,7 @@ def evaluate(root):
         if len({r["test"][length]["target_sha256"] for r in rows.values()}) != 1:
             raise ValueError("different test targets")
     means = {}
-    for arm in REPEAT:
+    for arm in (*REPEAT, "distilled"):
         group = [rows[f"{arm}_{s}"] for s in SEEDS]
         means[arm] = dict(validation=statistics.mean(r["validation"]["bpb"][-1] for r in group),
                           **{f"test_{n}": statistics.mean(r["test"][n]["bpb"][-1] for r in group)

@@ -68,7 +68,7 @@ def score(model, stream, length=LENGTH):
                 bpb=(totals / (n * math.log(2))).tolist())
 
 
-def fit(arm, seed, steps, output, *, teacher_root=None):
+def fit(arm, seed, steps, output, *, teacher_root=None, teacher_arm="independent"):
     from hybrid_memory_v1_4.optimizers import HarmonicMuonAdamW
     start, env = revision(), environment()
     train, sha = tiny_shakespeare_bytes("train", offline=True)
@@ -77,11 +77,11 @@ def fit(arm, seed, steps, output, *, teacher_root=None):
     output.mkdir(parents=True, exist_ok=True)
     if path.exists() or path.with_suffix(".json").exists():
         raise FileExistsError(path)
-    if teacher_root is not None and arm != "mamba3":
-        raise ValueError("external teacher directory is for the paired SISO control")
-    if arm == "student":
+    if teacher_root is not None and arm not in ("mamba3", "student"):
+        raise ValueError("external teacher directory requires a distillation arm")
+    if arm == "student" and teacher_root is None:
         teacher_root = output
-    teacher = (restore(teacher_root, "independent", seed).requires_grad_(False)
+    teacher = (restore(teacher_root, teacher_arm, seed).requires_grad_(False)
                if teacher_root is not None else None)
     _seed_all(seed)
     model = make(arm).cuda()
@@ -143,7 +143,7 @@ def fit(arm, seed, steps, output, *, teacher_root=None):
                   tokens=steps*BATCH*LENGTH, training_target_sha256=digest, train_sha256=sha,
                   validation_sha256=valsha, checkpoint_sha256=_file_sha256(path), optimizer=type(opt).__name__)
     if teacher is not None:
-        report["teacher_sha256"] = _file_sha256(teacher_root / f"independent_{seed}.pt")
+        report["teacher_sha256"] = _file_sha256(teacher_root / f"{teacher_arm}_{seed}.pt")
     write_json(path.with_suffix(".json"), report)
     print(arm, validation, flush=True)
 
@@ -154,7 +154,9 @@ if __name__ == "__main__":
     parser.add_argument("--arms", nargs="+", choices=ARMS, default=ARMS)
     parser.add_argument("--seed", type=int, default=3109)
     parser.add_argument("--steps", type=int, default=3000)
-    parser.add_argument("--teacher-root", type=Path, help="paired Mamba-3 teacher directory")
+    parser.add_argument("--teacher-root", type=Path, help="paired teacher directory")
+    parser.add_argument("--teacher-arm", choices=("independent", "future"), default="independent")
     args = parser.parse_args()
     for arm in args.arms:
-        fit(arm, args.seed, args.steps, args.output, teacher_root=args.teacher_root)
+        fit(arm, args.seed, args.steps, args.output, teacher_root=args.teacher_root,
+            teacher_arm=args.teacher_arm)

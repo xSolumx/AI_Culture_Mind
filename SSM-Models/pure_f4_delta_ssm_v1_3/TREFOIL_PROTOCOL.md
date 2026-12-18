@@ -79,3 +79,11 @@ SISO's original hard next-byte objective for the other 65%. Compare both
 plain and distilled SISO to the student and report every result. This
 matches teacher access and exposure. The auxiliary losses, compute, model
 and implementation are different.
+
+## Shared teacher check
+
+On seed 3109 only, repeat student training with the three-pass shared
+`future` checkpoint replacing the independent teacher. The deployment
+candidate stays fixed. This isolates the teacher substitution as a
+development comparison. Score the additional checkpoint alongside all
+others, with no post-test training or model selection.
