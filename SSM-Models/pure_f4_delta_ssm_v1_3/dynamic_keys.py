@@ -68,7 +68,7 @@ def discover(tokens: torch.Tensor, state: KeyState | None = None, *,
     size = seq.shape[1]
     start = size - tokens.shape[1]
     pos = torch.arange(size, device=seq.device)
-    indices = pos.expand(batch, -1)
+    indices = pos.expand_as(seq)
     packed = torch.zeros_like(seq)
     found = torch.zeros_like(tokens)
     length = torch.zeros_like(tokens)
