@@ -1,0 +1,130 @@
+"""Targeted contracts for retrieval, hidden address discovery and compiled replay."""
+
+import itertools
+import json
+
+import numpy as np
+import pytest
+import torch
+
+from .audit import mapping, pairs, reference, uncompiled
+from .cohort import HERE, digest
+from .compiler import Program, agreement, close, lookup, vocabulary
+from .infer import feasible
+from .model import AddressModel, answer_loss, last_match
+from .world import endpoints, law
+
+
+def test_marginal_likelihood_and_gradients():
+    p = torch.tensor([[0.5, 0.4, 0.25]], dtype=torch.float64, requires_grad=True)
+    logits = p.logit()
+    assert torch.allclose(
+        last_match(logits).exp(), p.new_tensor([[0.225, 0.3, 0.25, 0.225]])
+    )
+    loss = answer_loss(logits, torch.tensor([[5, 3, 5]]), torch.tensor([5]))
+    assert loss.exp().item() == pytest.approx(1 / 0.475)
+    loss.backward()
+    assert torch.all(p.grad != 0)
+    assert torch.isfinite(last_match(torch.tensor([[1000.0, -1000.0, 1000.0]]))).all()
+
+
+@pytest.mark.parametrize("name", ["q8", "s3", "d4"])
+def test_blind_closure_and_tied_scores(name):
+    truth = law(name, 89)
+    words = vocabulary(4, 4).numpy()
+    ids = endpoints(truth, words)
+    same = ids[:, None] == ids
+    p = close(same, 4)
+    assert mapping(p.transitions, truth) is not None
+    wrong = p.transitions.copy()
+    wrong[3, 0] = (wrong[3, 0] + 1) % len(truth)
+    assert mapping(wrong, truth) is None
+    candidates = feasible(same.astype(float), 4)
+    assert len(candidates) == 1
+    np.testing.assert_array_equal(candidates[0][2].transitions, p.transitions)
+    broken = same.copy()
+    i, j = np.argwhere(np.triu(same, 1))[0]
+    broken[i, j] = broken[j, i] = False
+    with pytest.raises(ValueError, match="nontransitive"):
+        close(broken, 4)
+    np.testing.assert_array_equal(agreement(broken), same)
+
+
+def test_no_silent_merges():
+    with pytest.raises(ValueError, match="trivial"):
+        close(np.ones((341, 341), dtype=bool), 4)
+    assert feasible(np.ones((341, 341)), 4) == []
+    with pytest.raises(ValueError, match="finite"):
+        feasible(np.full((341, 341), np.nan), 4)
+    # A pair with exactly half overlap stays separate under the strict rule.
+    r = np.array([[1, 0, 1], [0, 1, 1], [1, 1, 1]], dtype=bool)
+    assert not agreement(r)[0, 1]
+
+
+def test_feasible_matches_exhaustive_threshold_search():
+    # Cyclic order four and its quotient both give valid interpretations.
+    # Depth five gives even the three-zero class two extension witnesses.
+    xs = vocabulary(2, 5).numpy()
+    labels = (xs == 0).sum(-1) % 4
+    diff = labels[:, None] - labels
+    rng = np.random.default_rng(88)
+    scores = 0.4 * (diff % 2 == 0) + 0.4 * (diff == 0)
+    noise = rng.uniform(size=scores.shape) * 0.05
+    scores += noise + noise.T
+    np.fill_diagonal(scores, 1)
+    want = set()
+    for t in np.unique(scores):
+        try:
+            p = close(scores >= t, 2)
+        except ValueError:
+            continue
+        want.add(p.transitions.tobytes())
+    got = feasible(scores, 2)
+    assert {p.transitions.tobytes() for _, _, p in got} == want
+    assert len(got) == 2
+
+
+def test_variable_suffixes_do_not_collide():
+    names = torch.tensor([[[-1, -1, -1, 0], [-1, -1, 2, 0], [-1, -1, -1, 0]]])
+    values = torch.tensor([[0, 7]])
+    assert lookup(names, torch.tensor([[3, 3, 3]]), values).item() == 0
+    assert lookup(names, torch.tensor([[4, 3, 3]]), values).item() == -1
+    names[:, 1] = names[:, 0]
+    assert lookup(names, torch.tensor([[3, 3, 3]]), values).item() == 7
+    with pytest.raises(ValueError, match="reserved"):
+        lookup(names, torch.tensor([[255, 3, 3]]), values)
+
+
+@pytest.mark.parametrize("view", ["spin", "vector"])
+def test_parallel_and_sequential(view):
+    torch.manual_seed(123)
+    model = AddressModel(4, view).double()
+    x = torch.randint(4, (20, 7, 7))
+    values = torch.arange(6)[None].expand(20, -1)
+    names = torch.zeros((20, 7, 4), dtype=torch.long)
+    pred = uncompiled(model, x, names, values)
+    idx = torch.where(model(x) >= 0, values, -1).amax(-1)
+    assert torch.equal(pred, idx)
+    loss = answer_loss(model(x), values, torch.arange(20) % 6)
+    loss.backward()
+    assert model.angles.grad.isfinite().all() and model.angles.grad.norm() > 0
+
+
+def test_saved_graphs_match_independent_oracle():
+    path = HERE / "artifacts" / "addresses_sm75.json"
+    cohort = json.loads(path.read_text())
+    audit = json.loads((HERE / "artifacts" / "retrieval_sm75.json").read_text())
+    assert digest(path) == audit["source_sha256_lf"]
+    for row in cohort["rows"]:
+        p = Program(**{k: np.array(v) for k, v in row["compiled"].items()})
+        truth = law(row["world"], row["seed"])
+        labels = mapping(p.transitions, truth)
+        assert labels
+        for i, j in itertools.product(range(len(labels)), repeat=2):
+            assert np.array_equal(p.table[i, p.table[j]], p.table[p.table[i, j]])
+        words, names, values = pairs(truth, row["seed"] + 200, 31, count=12)
+        expected = reference(names, endpoints(truth, words), values)
+        pred = lookup(
+            torch.tensor(names), torch.tensor(p.keys(words)), torch.tensor(values)
+        )
+        np.testing.assert_array_equal(pred.numpy(), expected)
