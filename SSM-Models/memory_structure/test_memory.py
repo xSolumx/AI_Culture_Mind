@@ -174,3 +174,29 @@ def test_order_loss_and_replay():
     assert replay([candidate], data)[0] == 0
     assert replay([candidate, candidate], data)[0] is None
     assert replay([candidate], (*data[:2], y[1:]))[0] is None
+
+
+def test_shakespeare_contexts_are_strictly_before_each_occurrence():
+    from pure_f4_delta_ssm_v1_3.dynamic_keys import discover
+
+    from .shakespeare import contexts
+
+    raw = b"abcdXY?pqrsXY!"
+    tokens = torch.tensor([list(raw)])
+    distances = discover(tokens, alternatives=True)[0].alternatives[..., 1]
+    windows = contexts(tokens, distances)
+    first, second = windows[0, -2, 1].tolist()
+    assert bytes(first) == b"pqrs" and bytes(second) == b"abcd"
+    assert windows[0, 5, 1].eq(256).all()
+    other = tokens.clone()
+    other[0, -1] = 13
+    assert torch.equal(windows[:, :-1], contexts(other, distances)[:, :-1])
+
+
+def test_demo_uses_no_raw_identity_shortcut():
+    from .demo import example_program, read
+
+    program = example_program()
+    for second, want in [("2121", 42), ("2112", 17)]:
+        writes = [("A", "012", 17), ("A", second, 42), ("BA", "1212", 9)]
+        assert read(program, writes, ("A", "1212"))[1] == want
