@@ -33,3 +33,14 @@ Duet uses two separate blocks with 10% and 90% exit weights. Both retain
 the future losses. Adjust hidden sizes to keep inference weights close to
 the shared model. Width, compute and exit weighting confound conclusions
 about sharing alone. Keep the original screen visible.
+
+## Distillation and repeat
+
+The independent model won validation at 2.03947 versus 2.04999 for Duet.
+Train a student with Duet's initialization and batches. Mix 65% original
+loss and 35% soft cross entropy from the frozen independent model at
+temperature 1.5 with the usual squared temperature multiplier. This costs
+an extra teacher run and an extra forward pass per update. Compare the
+independent model and Mamba-3 on fresh seeds 3119 and 3137 as well as
+3109. Retain Duet as a faster alternative. Report all three arms on all
+three seeds, regardless of the student outcome. No test-driven tuning.

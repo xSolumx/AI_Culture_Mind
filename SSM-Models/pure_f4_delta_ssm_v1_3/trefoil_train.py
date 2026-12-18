@@ -19,7 +19,7 @@ from .lean_quality import environment, revision, write_json
 from .model import parameter_count
 from .trefoil import Config, OfficialSISO, Trefoil, objective
 
-ARMS = ("single", "trefoil", "future", "mamba3", "independent", "duet")
+ARMS = ("single", "trefoil", "future", "mamba3", "independent", "duet", "student")
 BATCH, LENGTH = 8, 256
 
 
@@ -28,7 +28,7 @@ def make(arm):
         return OfficialSISO()
     if arm == "independent":
         return Trefoil(Config(width=144, hidden=416, independent=True, predictive=True))
-    if arm == "duet":
+    if arm in ("duet", "student"):
         return Trefoil(Config(width=192, hidden=392, passes=2, independent=True, predictive=True))
     if arm not in ARMS:
         raise ValueError(arm)
@@ -73,11 +73,12 @@ def fit(arm, seed, steps, output):
     start, env = revision(), environment()
     train, sha = tiny_shakespeare_bytes("train", offline=True)
     valid, valsha = tiny_shakespeare_bytes("validation", offline=True)
-    _seed_all(seed)
     path = output / f"{arm}_{seed}.pt"
     output.mkdir(parents=True, exist_ok=True)
     if path.exists() or path.with_suffix(".json").exists():
         raise FileExistsError(path)
+    teacher = restore(output, "independent", seed).requires_grad_(False) if arm == "student" else None
+    _seed_all(seed)
     model = make(arm).cuda()
     opt = HarmonicMuonAdamW(model, lr=0.003, weight_decay=0.01)
     g = torch.Generator().manual_seed(seed)
@@ -89,7 +90,13 @@ def fit(arm, seed, steps, output):
     def loss_at(batch):
         x, y = batch[:, :-1].contiguous(), batch[:, 1:]
         if isinstance(model, Trefoil):
-            return objective(model(x, all_exits=True), y, model)
+            result = model(x, all_exits=True)
+            loss = objective(result, y, model)
+            if teacher is None:
+                return loss
+            targets = (teacher(x)["logits"] / 1.5).softmax(-1)
+            soft = F.cross_entropy((result["logits"] / 1.5).flatten(0, 1), targets.flatten(0, 1))
+            return 0.65 * loss + 0.35 * 1.5**2 * soft
         return F.cross_entropy(model(x)["logits"].flatten(0, 1), y.flatten())
     print("Warmup", arm, seed, parameter_count(model), flush=True)
     loss_at(data[0]).backward()
@@ -128,6 +135,8 @@ def fit(arm, seed, steps, output):
                   seconds=seconds, peak_bytes=peak, losses=losses, validation=validation,
                   tokens=steps*BATCH*LENGTH, training_target_sha256=digest, train_sha256=sha,
                   validation_sha256=valsha, checkpoint_sha256=_file_sha256(path), optimizer=type(opt).__name__)
+    if teacher is not None:
+        report["teacher_sha256"] = _file_sha256(output / f"independent_{seed}.pt")
     write_json(path.with_suffix(".json"), report)
     print(arm, validation, flush=True)
 
