@@ -113,6 +113,10 @@ VARIANTS = {
         "action_geometry": "canonical_product",
         "action_event_stride": 1,
     },
+    "local_delta": {
+        "action_geometry": "canonical_product", "primitive_transport_enabled": False,
+        "local_delta": True,
+    },
     "protected_delta": {"action_geometry": "canonical_product", "primitive_transport_enabled": False},
     "working_delta": {
         "action_geometry": "canonical_product", "primitive_transport_enabled": False,

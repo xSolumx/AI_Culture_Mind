@@ -6,7 +6,7 @@ import argparse
 import hashlib
 import json
 import math
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import torch
@@ -20,10 +20,11 @@ from .lean_quality import (
 
 ACTIVE = "protected_delta"
 CONTROL = "working_delta"
+LOCAL = "local_delta"
 HISTORICAL = ROOT / "artifacts/lean_e6_quality_sm75_2026-12-18.json"
 
 
-def run(output: Path):
+def run(output: Path, *, local_only: bool = False):
     start = revision()
     env = environment()
     train, train_sha = tiny_shakespeare_bytes("train", offline=True)
@@ -38,6 +39,8 @@ def run(output: Path):
     results = []
     for i, seed in enumerate(SEEDS):
         cfg = configuration(seed, FULL)
+        if local_only:
+            cfg = replace(cfg, update_rank=1)
         validation = batches(cfg, valid)
         targets = torch.cat([y.flatten() for _, y in validation])
         data_sha = hashlib.sha256(targets.numpy().tobytes()).hexdigest()
@@ -48,7 +51,8 @@ def run(output: Path):
                 raise ValueError("historical configuration mismatch")
             controls[arm] = old["row"]["final_bits_per_byte"]
         rows = {}
-        for arm in ((ACTIVE, CONTROL) if i != 1 else (CONTROL, ACTIVE)):
+        arms = (ACTIVE, CONTROL) if i != 1 else (CONTROL, ACTIVE)
+        for arm in ((LOCAL,) if local_only else arms):
             print(f"Training {seed} {arm}", flush=True)
             path = output / f"{arm}_seed{seed}.pt"
             if path.exists():
@@ -68,8 +72,8 @@ def run(output: Path):
                     raise ValueError("validation replay drift")
                 row[f"replay_{replay}_bpb"] = score
             rows[arm] = row
-            print(seed, arm, row["final_bits_per_byte"], row["replay_working_delta_bpb"], flush=True)
-        if rows[ACTIVE]["initial_parameters_sha256"] != rows[CONTROL]["initial_parameters_sha256"]:
+            print(seed, arm, row["final_bits_per_byte"], flush=True)
+        if len({r["initial_parameters_sha256"] for r in rows.values()}) != 1:
             raise RuntimeError("working control initialization drift")
         results.append(dict(config=asdict(cfg), validation_target_sha256=data_sha,
                             historical_bpb=controls, rows=rows))
@@ -86,4 +90,6 @@ def run(output: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    run(parser.parse_args().output)
+    parser.add_argument("--local-only", action="store_true")
+    args = parser.parse_args()
+    run(args.output, local_only=args.local_only)

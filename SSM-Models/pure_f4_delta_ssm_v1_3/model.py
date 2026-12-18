@@ -112,6 +112,11 @@ class ExceptionalDeltaConfig:
     # In this mode the primitive kernel runs an identity right action.
     protected_slots: int = 0
     disable_bindings: bool = False
+    local_delta: bool = False
+
+    @property
+    def has_local_read(self) -> bool:
+        return self.local_delta or self.protected_slots > 0
 
     def __post_init__(self) -> None:
         dimensions = (
@@ -132,8 +137,11 @@ class ExceptionalDeltaConfig:
             raise ValueError("protected slots must leave at least one working row")
         if self.disable_bindings and not self.protected_slots:
             raise ValueError("disable_bindings requires protected slots")
-        if self.protected_slots and (
-            self.update_rank != 2 or self.action_geometry != "canonical_product"
+        if self.local_delta and self.protected_slots:
+            raise ValueError("local Delta assigns every row to the working state")
+        if self.has_local_read and (
+            self.update_rank != (1 if self.local_delta else 2)
+            or self.action_geometry != "canonical_product"
             or self.primitive_transport_enabled or self.primitive_decay_only
             or self.action_schedule is not None or self.local_mixer != "depthwise_conv"
             or self.d_conv < 2 or self.key_parameterization != "tied_delta"
@@ -141,7 +149,8 @@ class ExceptionalDeltaConfig:
             or self.retention_parameterization == "unconstrained"
         ):
             raise ValueError(
-                "protected slots require rank two, bounded tied Delta, normalized queries, "
+                "local Delta requires rank one (two with protected slots), "
+                "bounded tied Delta, normalized queries, "
                 "a previous-token cache and canonical primitives with transport and decay off"
             )
         if self.action_coordinate_scale < 0:
@@ -374,18 +383,20 @@ class ExceptionalDeltaBlock(nn.Module):
             "write_value": r * v,
             "query": h,
         }
-        if config.protected_slots:
+        if config.has_local_read:
             working = h - config.protected_slots
             self._segments = {
                 "retention": working, "write_key": working, "erase_gate": 1,
                 "write_gate": 1, "write_value": v, "query": working, "read_gate": 1,
             }
-            self.binding = BindingController(config.d_model, config.protected_slots, v)
+            if config.protected_slots:
+                self.binding = BindingController(config.d_model, config.protected_slots, v)
             # Give the local convolution its own route around the 27D memory read.
+            local_width = 64 if config.local_delta else 2 * v
             self.local_read = nn.Sequential(
-                nn.Linear(config.d_model, 2 * v, bias=False),
-                nn.RMSNorm(2 * v),
-                nn.Linear(2 * v, config.d_model, bias=False),
+                nn.Linear(config.d_model, local_width, bias=False),
+                nn.RMSNorm(local_width),
+                nn.Linear(local_width, config.d_model, bias=False),
             )
         elif not self._sparse_action_controller:
             self._segments = {
@@ -395,7 +406,7 @@ class ExceptionalDeltaBlock(nn.Module):
         self.controller = nn.Linear(config.d_model, sum(self._segments.values()))
         self.action_controller = (
             nn.Linear(config.d_model, config.action_factors * f)
-            if self._sparse_action_controller and not config.protected_slots
+            if self._sparse_action_controller and not config.has_local_read
             else None
         )
         use_invariants = config.readout_mode == "albert_invariants" or (
@@ -512,7 +523,14 @@ class ExceptionalDeltaBlock(nn.Module):
                 * self.config.action_coordinate_scale
             )
         fields["retention"] = self._retention(fields["retention"])
-        if self.config.protected_slots:
+        if self.config.local_delta:
+            key = F.normalize(fields["write_key"], dim=-1)
+            fields["write_key"] = key.unsqueeze(-2)
+            fields["erase_key"] = (key * fields["erase_gate"].sigmoid()).unsqueeze(-2)
+            fields["write_gate"] = fields["write_gate"].sigmoid()
+            fields["write_value"] = (fields["write_value"] * fields["write_gate"]).unsqueeze(-2)
+            fields["query"] = F.normalize(fields["query"], dim=-1) * fields["read_gate"].sigmoid()
+        elif self.config.protected_slots:
             if token_features is None:
                 raise ValueError("binding requires pre-convolution token features")
             fields = self.binding(
@@ -599,7 +617,7 @@ class ExceptionalDeltaBlock(nn.Module):
                 first_event + event * stride for event in range(event_count)
             )
             event_indices = list(event_positions)
-            if self.config.protected_slots:
+            if self.config.has_local_read:
                 event_coordinates = value.new_zeros(
                     (value.shape[0], event_count, self.action.coordinate_dim)
                 )
@@ -701,7 +719,7 @@ class ExceptionalDeltaBlock(nn.Module):
                     position_offset=phase,
                     transport_enabled=transport,
                 )
-            if not self.config.protected_slots:
+            if not self.config.has_local_read:
                 next_phase = (phase + value.shape[1]) % stride
         elif scan_mode == "auto":
             if value.shape[1] > 256:
@@ -766,7 +784,7 @@ class ExceptionalDeltaBlock(nn.Module):
         else:
             read_features = self.read_features(reads)
         update = self.output_projection(read_features)
-        if self.config.protected_slots:
+        if self.config.has_local_read:
             update = update + self.local_read(value)
         update = update * torch.sigmoid(gate)
         hidden = hidden + torch.sigmoid(self.residual_scale) * self.dropout(update)
@@ -876,7 +894,7 @@ class ExceptionalDeltaLM(nn.Module):
                 transport_phase = (
                     token_ids.shape[1] % block.config.action_event_stride
                     if isinstance(block.action, PrimitiveExceptionalAction)
-                    and not block.config.protected_slots
+                    and not block.config.has_local_read
                     else 0
                 )
                 next_state = ExceptionalDeltaState(

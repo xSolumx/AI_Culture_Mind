@@ -51,6 +51,26 @@ def test_binding_contract():
         assert model.blocks[0].action_controller is None
 
 
+def test_compact_local_delta_stream_and_gradients():
+    torch.manual_seed(2819)
+    model = _build_model("local_delta", TrainingConfig(
+        update_rank=1, memory_width=8, readout_mode="vector", channel_mixer="swiglu"
+    ))
+    assert not any("binding" in name or "action_controller" in name
+                   for name, _ in model.named_parameters())
+    x = torch.randint(256, (2, 32))
+    out = model(x)
+    out["logits"].square().mean().backward()
+    for name, p in model.named_parameters():
+        assert p.grad is not None and torch.isfinite(p.grad).all() and p.grad.abs().max() > 0, name
+    with torch.no_grad():
+        first = model(x[:, :11])
+        last = model(x[:, 11:], first["states"])
+        torch.testing.assert_close(out["logits"][:, 11:], last["logits"])
+        for state in last["states"]:
+            assert state.memory.abs().amax(dim=-1).gt(0).all()
+
+
 def test_previous_valid_respects_padding_and_cache():
     x = torch.arange(10).reshape(2, 5, 1)
     valid = torch.tensor([[0, 1, 0, 1, 1], [0, 0, 1, 0, 0]], dtype=torch.bool)
