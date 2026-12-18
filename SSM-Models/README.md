@@ -210,6 +210,11 @@
 > [SM75 runtime ledger](hybrid_memory_v1_4/SM75_NATIVE_RUNTIME.md), and
 > [current model inventory](MODEL_STATUS.md).
 
+> **2026-12-18 Shakespeare-only language models.** The [Trefoil results](pure_f4_delta_ssm_v1_3/TREFOIL_RESULTS.md)
+> compare a shared three-pass loop, independent stages and a two-stage student.
+> Duet reaches 2.2276 versus 2.2254 test bits/byte for teacher-matched Mamba-3.
+> Fused Duet runs 1.81× faster for batch-one greedy generation on SM75.
+
 > **2026-12-18 Pure Exceptional Delta SSM v1.3.2.**
 > The [dynamic-key study](pure_f4_delta_ssm_v1_3/DYNAMIC_RESULTS.md) reports
 > a three-seed Tiny Shakespeare quality win with four-layer Delta and the

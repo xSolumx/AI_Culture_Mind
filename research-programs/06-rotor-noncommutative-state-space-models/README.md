@@ -187,6 +187,10 @@ approximated on the Albert state.
   G12 optimization beats Mamba-2 on held-out Tiny Shakespeare across three
   seeds. The experiment uses no exceptional transport. Overlapping alphabets
   and long training remain open.
+- The separate [Trefoil experiment](../../SSM-Models/pure_f4_delta_ssm_v1_3/TREFOIL_RESULTS.md)
+  tests recurrent depth, distillation and suffix retrieval on Shakespeare.
+  It uses the G12 optimizer with a local attention backbone. Its language
+  results do not establish a benefit from exceptional transport.
 - Hybrid Memory v1.4/v1.4.5 is a separate active model workspace. Its G15A
   exact SM75/FP32 primary cohort passes across three seeds: full Spin `S`
   reaches 1.0 symmetry macro versus 0.2 for commuting `C` and 0.1 for `I` and

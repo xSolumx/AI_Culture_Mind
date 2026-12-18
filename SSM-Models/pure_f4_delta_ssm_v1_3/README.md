@@ -6,6 +6,12 @@ This folder is the isolated correctness and evidence boundary for the v1.3
 frontier. The model is not a renamed v1.2 and does not inherit its language-
 quality or throughput claims.
 
+**Trefoil and Duet.** The [Shakespeare experiment](TREFOIL_RESULTS.md)
+uses a three-stage teacher and a two-stage local-attention student.
+Duet reaches 2.2276 held-out bits/byte. Distilled Mamba-3 SISO reaches
+2.2254. Fused Duet runs 1.81× faster for batch-one greedy generation on SM75.
+[Run a trained model](TREFOIL_RESULTS.md#run-a-trained-student) with or without dynamic keys.
+
 **2026-12-18 dynamic keys.** The [four-layer Delta and Mamba-2 comparison](DYNAMIC_RESULTS.md)
 reports 2.4094 versus 2.4514 held-out Tiny Shakespeare bits per byte with
 the same learned suffix selector. Mamba-2 runs faster. Dynamic retrieval

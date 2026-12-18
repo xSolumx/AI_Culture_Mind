@@ -2,6 +2,10 @@
 
 **18 December 2026 · RTX 2070 SUPER · WSL Ubuntu · PyTorch 2.9.0+cu128 · mamba_ssm 2.3.2.post1**
 
+The [Trefoil follow-up](TREFOIL_RESULTS.md) tests the selector on two
+distilled architectures with Shakespeare-only calibration. It also adds
+a [Triton copy step](trefoil_copy.py) and a [generation demo](trefoil_demo.py).
+
 The four-layer Delta with learned suffix selection reached **2.40937 bits per
 byte** on held-out Tiny Shakespeare. Official fused Mamba-2 with the same
 selector averaged **2.45142**. Delta won all three paired seeds and used

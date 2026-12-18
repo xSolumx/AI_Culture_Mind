@@ -1,6 +1,7 @@
 """Sample a trained Shakespeare model in WSL on SM75, including short prompts."""
 
 import argparse
+import base64
 from pathlib import Path
 
 import torch
@@ -46,10 +47,13 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, default=3109)
     parser.add_argument("--sample-seed", type=int, default=41)
     parser.add_argument("--prompt", default="ROMEO:\n")
+    parser.add_argument("--prompt-base64", help=argparse.SUPPRESS)
     parser.add_argument("--length", type=int, default=384)
     parser.add_argument("--temperature", type=float, default=0.85)
     parser.add_argument("--copy", action="store_true", help="enable the optional Shakespeare suffix selector")
     args = parser.parse_args()
+    if args.prompt_base64 is not None:
+        args.prompt = base64.b64decode(args.prompt_base64, validate=True).decode("utf-8")
     model = restore(args.cohort, args.arm, args.seed)
     policy = None
     if args.copy:
