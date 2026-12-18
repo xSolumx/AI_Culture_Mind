@@ -113,6 +113,11 @@ VARIANTS = {
         "action_geometry": "canonical_product",
         "action_event_stride": 1,
     },
+    "protected_delta": {"action_geometry": "canonical_product", "primitive_transport_enabled": False},
+    "working_delta": {
+        "action_geometry": "canonical_product", "primitive_transport_enabled": False,
+        "disable_bindings": True,
+    },
     "mamba2_official": {"baseline": "mamba2_official"},
     "f4_delta": {"action_algebra": "f4", "action_geometry": "direct"},
     "e6_direct_delta": {"action_algebra": "e6", "action_geometry": "direct"},
@@ -152,6 +157,10 @@ def _build_model(name: str, config: TrainingConfig) -> torch.nn.Module:
     if name not in VARIANTS:
         raise ValueError(f"unknown v1.3 variant {name!r}")
     variant = dict(VARIANTS[name])
+    if name in {"protected_delta", "working_delta"}:
+        if config.memory_width < 2:
+            raise ValueError("split Delta requires at least two rows")
+        variant["protected_slots"] = config.memory_width // 2
     d_model = int(variant.pop("d_model_override", config.d_model))
     baseline = variant.pop("baseline", None)
     if baseline == "mamba2_official":

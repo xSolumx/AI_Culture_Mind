@@ -20,6 +20,7 @@ from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 
 from .action import IdentityAction, build_exceptional_action
+from .protected import BindingController
 from .albert import (
     ALBERT_DIM,
     albert_determinant,
@@ -108,6 +109,9 @@ class ExceptionalDeltaConfig:
     activation_checkpointing: bool = False
     # Control for the scalar contraction bundled with the E6 value action.
     primitive_decay_only: bool = False
+    # In this mode the primitive kernel runs an identity right action.
+    protected_slots: int = 0
+    disable_bindings: bool = False
 
     def __post_init__(self) -> None:
         dimensions = (
@@ -124,6 +128,22 @@ class ExceptionalDeltaConfig:
             raise ValueError("all model dimensions must be positive")
         if self.d_conv < 1:
             raise ValueError("d_conv must be positive")
+        if not 0 <= self.protected_slots < self.memory_width:
+            raise ValueError("protected slots must leave at least one working row")
+        if self.disable_bindings and not self.protected_slots:
+            raise ValueError("disable_bindings requires protected slots")
+        if self.protected_slots and (
+            self.update_rank != 2 or self.action_geometry != "canonical_product"
+            or self.primitive_transport_enabled or self.primitive_decay_only
+            or self.action_schedule is not None or self.local_mixer != "depthwise_conv"
+            or self.d_conv < 2 or self.key_parameterization != "tied_delta"
+            or self.query_parameterization != "normalized"
+            or self.retention_parameterization == "unconstrained"
+        ):
+            raise ValueError(
+                "protected slots require rank two, bounded tied Delta, normalized queries, "
+                "a previous-token cache and canonical primitives with transport and decay off"
+            )
         if self.action_coordinate_scale < 0:
             raise ValueError("action_coordinate_scale must be nonnegative")
         if self.albert_product_backend not in {"sparse", "dense"}:
@@ -354,7 +374,20 @@ class ExceptionalDeltaBlock(nn.Module):
             "write_value": r * v,
             "query": h,
         }
-        if not self._sparse_action_controller:
+        if config.protected_slots:
+            working = h - config.protected_slots
+            self._segments = {
+                "retention": working, "write_key": working, "erase_gate": 1,
+                "write_gate": 1, "write_value": v, "query": working, "read_gate": 1,
+            }
+            self.binding = BindingController(config.d_model, config.protected_slots, v)
+            # Give the local convolution its own route around the 27D memory read.
+            self.local_read = nn.Sequential(
+                nn.Linear(config.d_model, 2 * v, bias=False),
+                nn.RMSNorm(2 * v),
+                nn.Linear(2 * v, config.d_model, bias=False),
+            )
+        elif not self._sparse_action_controller:
             self._segments = {
                 "coordinates": config.action_factors * f,
                 **self._segments,
@@ -362,7 +395,7 @@ class ExceptionalDeltaBlock(nn.Module):
         self.controller = nn.Linear(config.d_model, sum(self._segments.values()))
         self.action_controller = (
             nn.Linear(config.d_model, config.action_factors * f)
-            if self._sparse_action_controller
+            if self._sparse_action_controller and not config.protected_slots
             else None
         )
         use_invariants = config.readout_mode == "albert_invariants" or (
@@ -419,6 +452,8 @@ class ExceptionalDeltaBlock(nn.Module):
     def _initialize_controller(self) -> None:
         nn.init.normal_(self.controller.weight, mean=0.0, std=0.02)
         nn.init.zeros_(self.controller.bias)
+        if self.config.protected_slots:
+            self.binding.reset_admission()
         if self.action_controller is not None:
             nn.init.normal_(self.action_controller.weight, mean=0.0, std=0.02)
             nn.init.zeros_(self.action_controller.bias)
@@ -456,7 +491,8 @@ class ExceptionalDeltaBlock(nn.Module):
         return write_key, strength * F.normalize(erase_key, dim=-1)
 
     def _control_fields(
-        self, hidden: torch.Tensor, valid_mask: torch.Tensor | None = None
+        self, hidden: torch.Tensor, valid_mask: torch.Tensor | None = None,
+        *, token_features: torch.Tensor | None = None, cache: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
         raw = self.controller(hidden)
         pieces = torch.split(raw, tuple(self._segments.values()), dim=-1)
@@ -476,22 +512,29 @@ class ExceptionalDeltaBlock(nn.Module):
                 * self.config.action_coordinate_scale
             )
         fields["retention"] = self._retention(fields["retention"])
-        fields["write_key"] = fields["write_key"].reshape(batch, length, rank, width)
-        fields["erase_key"] = fields["erase_key"].reshape(batch, length, rank, width)
-        fields["erase_gate"] = fields["erase_gate"].reshape(batch, length, rank)
-        fields["write_gate"] = torch.sigmoid(
-            fields["write_gate"].reshape(batch, length, rank)
-        )
-        fields["write_value"] = fields["write_value"].reshape(
-            batch, length, rank, value_dim
-        ) * fields["write_gate"][..., None]
-        fields["write_key"], fields["erase_key"] = self._keys(
-            fields["write_key"], fields["erase_key"], fields["erase_gate"]
-        )
-        if self.config.query_parameterization == "normalized":
-            fields["query"] = F.normalize(fields["query"], dim=-1)
-        elif self.config.query_parameterization == "bounded":
-            fields["query"] = torch.tanh(fields["query"])
+        if self.config.protected_slots:
+            if token_features is None:
+                raise ValueError("binding requires pre-convolution token features")
+            fields = self.binding(
+                fields, token_features, cache, valid_mask, self.config.disable_bindings
+            )
+        else:
+            fields["write_key"] = fields["write_key"].reshape(batch, length, rank, width)
+            fields["erase_key"] = fields["erase_key"].reshape(batch, length, rank, width)
+            fields["erase_gate"] = fields["erase_gate"].reshape(batch, length, rank)
+            fields["write_gate"] = torch.sigmoid(
+                fields["write_gate"].reshape(batch, length, rank)
+            )
+            fields["write_value"] = fields["write_value"].reshape(
+                batch, length, rank, value_dim
+            ) * fields["write_gate"][..., None]
+            fields["write_key"], fields["erase_key"] = self._keys(
+                fields["write_key"], fields["erase_key"], fields["erase_gate"]
+            )
+            if self.config.query_parameterization == "normalized":
+                fields["query"] = F.normalize(fields["query"], dim=-1)
+            elif self.config.query_parameterization == "bounded":
+                fields["query"] = torch.tanh(fields["query"])
         if valid_mask is not None:
             if valid_mask.shape != hidden.shape[:2]:
                 raise ValueError("valid_mask must have shape (batch,length)")
@@ -528,8 +571,11 @@ class ExceptionalDeltaBlock(nn.Module):
             local_value, next_convolution = self.local(
                 value, convolution_cache, valid_mask
             )
+        token_features = value
         value = F.silu(local_value)
-        fields = self._control_fields(value, valid_mask)
+        fields = self._control_fields(
+            value, valid_mask, token_features=token_features, cache=convolution_cache
+        )
         primitive_action = isinstance(self.action, PrimitiveExceptionalAction)
         use_identity_fast_path = self.config.identity_fast_path and isinstance(
             self.action, IdentityAction
@@ -553,9 +599,13 @@ class ExceptionalDeltaBlock(nn.Module):
                 first_event + event * stride for event in range(event_count)
             )
             event_indices = list(event_positions)
-            if self.action_controller is None:
+            if self.config.protected_slots:
+                event_coordinates = value.new_zeros(
+                    (value.shape[0], event_count, self.action.coordinate_dim)
+                )
+            elif self.action_controller is None:
                 raise AssertionError("primitive action controller is unavailable")
-            if not event_count and not torch.is_grad_enabled():
+            elif not event_count and not torch.is_grad_enabled():
                 # 31 of every 32 cached steps have no action to predict.
                 event_coordinates = value.new_empty(
                     (value.shape[0], 0, self.action.coordinate_dim)
@@ -651,7 +701,8 @@ class ExceptionalDeltaBlock(nn.Module):
                     position_offset=phase,
                     transport_enabled=transport,
                 )
-            next_phase = (phase + value.shape[1]) % stride
+            if not self.config.protected_slots:
+                next_phase = (phase + value.shape[1]) % stride
         elif scan_mode == "auto":
             if value.shape[1] > 256:
                 scan_mode = "recurrent_direct"
@@ -714,7 +765,10 @@ class ExceptionalDeltaBlock(nn.Module):
             read_features = self.read_features(reads, self.readout_structure)
         else:
             read_features = self.read_features(reads)
-        update = self.output_projection(read_features) * torch.sigmoid(gate)
+        update = self.output_projection(read_features)
+        if self.config.protected_slots:
+            update = update + self.local_read(value)
+        update = update * torch.sigmoid(gate)
         hidden = hidden + torch.sigmoid(self.residual_scale) * self.dropout(update)
         if self.channel is not None:
             channel_input = self.channel_norm(hidden)
@@ -822,6 +876,7 @@ class ExceptionalDeltaLM(nn.Module):
                 transport_phase = (
                     token_ids.shape[1] % block.config.action_event_stride
                     if isinstance(block.action, PrimitiveExceptionalAction)
+                    and not block.config.protected_slots
                     else 0
                 )
                 next_state = ExceptionalDeltaState(
