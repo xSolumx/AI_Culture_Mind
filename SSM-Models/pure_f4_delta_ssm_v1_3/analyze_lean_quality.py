@@ -74,7 +74,9 @@ def score_check(expected: float, actual: float) -> None:
 
 
 @torch.no_grad()
-def evaluate(row: dict, config: TrainingConfig, validation: list) -> dict:
+def evaluate(
+    row: dict, config: TrainingConfig, validation: list, *, suffix: int | None = None
+) -> dict:
     """Hold event coordinates fixed even if changing block 1 changes block 2."""
     weights = load_weights(row, config)
     arms = {FULL: (FULL, DECAY, DEAD), DECAY: (DECAY, DEAD)}.get(
@@ -113,13 +115,18 @@ def evaluate(row: dict, config: TrainingConfig, validation: list) -> dict:
                 for arm in arms[1:]:
                     torch.testing.assert_close(logits[arm][:, :first], logits[arms[0]][:, :first],
                                                rtol=0, atol=0)
+            if suffix is not None:
+                if suffix < 1 or suffix > y.shape[1]:
+                    raise ValueError("invalid scoring suffix")
+                y = y[:, -suffix:]
             for arm, prediction in logits.items():
                 totals[arm] += float(F.cross_entropy(
-                    prediction.flatten(0, 1), y.flatten(), reduction="sum"
+                    prediction[:, -y.shape[1]:].flatten(0, 1), y.flatten(), reduction="sum"
                 ))
             token_count += y.numel()
     bpb = {key: total / token_count / math.log(2.0) for key, total in totals.items()}
-    score_check(row["final_bits_per_byte"], bpb[row["name"]])
+    if suffix is None:
+        score_check(row["final_bits_per_byte"], bpb[row["name"]])
     result = dict(bpb=bpb, validation_targets=token_count)
     if len(arms) > 1:
         result["mean_event_multiplier_by_layer"] = [

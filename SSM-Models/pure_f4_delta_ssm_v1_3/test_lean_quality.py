@@ -3,6 +3,7 @@ from dataclasses import asdict
 import pytest
 import torch
 
+from .lean_history import LENGTHS, SUFFIX, history_batches
 from .analyze_lean_quality import score_check, target_digest, verdict
 from .benchmark_train import _file_sha256
 from .lean_quality import COUNTS, DEAD, DECAY, FULL, MAMBA, SEEDS, check_cell, check_pair, configuration
@@ -55,3 +56,18 @@ def test_validation_replay_requires_agreement():
     for invalid in (2.7001, float("nan"), float("inf")):
         with pytest.raises(ValueError):
             score_check(2.7, invalid)
+
+
+def test_history_sweep_matches_disjoint_targets_and_next_byte_alignment():
+    stream = torch.arange(10_000)
+    reference = None
+    for length in LENGTHS:
+        samples = list(history_batches(stream, length))
+        for x, y in samples:
+            assert x.shape == y.shape == (4, length)
+            assert torch.equal(y, x + 1)
+        targets = torch.cat([y[:, -SUFFIX:] for _, y in samples])
+        assert targets.unique().numel() == targets.numel()
+        if reference is not None:
+            assert torch.equal(targets, reference)
+        reference = targets
