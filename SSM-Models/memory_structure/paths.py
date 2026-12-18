@@ -31,8 +31,9 @@ def draw(rng, truth, batch, nodes, degree, steps, *, long=False):
     links = rng.integers(len(truth), size=(batch, nodes, degree))
     links[:, :, : len(truth)] = np.arange(len(truth))
     links = rng.permuted(links, axis=-1)
+    addresses = links.copy()
     for k, options in enumerate(groups):
-        mask = links == k
+        mask = addresses == k
         links[mask] = rng.choice(options, size=int(mask.sum()))
     query = rng.integers(len(pool), size=(batch, steps))
     bit = rng.integers(2, size=query.shape)
