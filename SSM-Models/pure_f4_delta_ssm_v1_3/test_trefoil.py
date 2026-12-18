@@ -71,3 +71,21 @@ def test_graph_with_unaligned_prefix_and_multiple_ring_wraps(arm, depth):
     torch.testing.assert_close(decoder.initial, reference[:, 148:149], atol=2e-5, rtol=2e-5)
     outputs = [decoder.step(x).clone() for x in ids[:, 149:].split(1, 1)]
     torch.testing.assert_close(torch.cat(outputs, 1), reference[:, 149:], atol=2e-5, rtol=2e-5)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available() or torch.cuda.get_device_capability() != (7, 5),
+                    reason="requires native SM75")
+@pytest.mark.parametrize("length", [160, 4140])
+@torch.inference_mode()
+def test_copy_step_tracks_exact_suffix_search(length):
+    from .dynamic_keys import discover, SuffixPolicy
+    from .trefoil_copy import CopyStep
+    torch.manual_seed(21)
+    policy = SuffixPolicy().eval().cuda()
+    ids = torch.randint(0, 4, (1, length), device="cuda")
+    ids[:, -12:] = 76
+    z = torch.randn(1, length, 256, device="cuda")
+    full = policy(z, discover(ids, alternatives=True)[0])
+    step = CopyStep(policy, ids[:, :-32])
+    outputs = [step(ids[:, i:i+1], z[:, i:i+1]) for i in range(length-32, length)]
+    torch.testing.assert_close(torch.cat(outputs, 1), full[:, -32:], atol=2e-5, rtol=2e-5)

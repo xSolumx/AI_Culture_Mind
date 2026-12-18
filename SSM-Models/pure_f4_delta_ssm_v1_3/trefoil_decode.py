@@ -44,7 +44,7 @@ def prefill(model, prefix, passes=None):
 class Decoder:
     """Captures a single step with fixed addresses. Output is overwritten on replay."""
 
-    def __init__(self, model, prefix, passes=None, *, fused=False):
+    def __init__(self, model, prefix, passes=None, *, fused=False, policy=None):
         if (model.training or not torch.is_inference_mode_enabled() or not prefix.is_cuda
                 or prefix.ndim != 2 or prefix.dtype != torch.long or prefix.size(1) < 1
                 or torch.cuda.get_device_capability(prefix.device) != (7, 5)):
@@ -63,6 +63,13 @@ class Decoder:
             self.tensors = self.fast.tensors
             self.state = None
         self.initial = logits[:, -1:].clone()
+        self.copy_step = None
+        if policy is not None:
+            from .dynamic_keys import discover
+            from .trefoil_copy import CopyStep
+            self.copy_step = CopyStep(policy, prefix)
+            self.tensors.append(self.copy_step.history)
+            self.initial = policy(logits, discover(prefix, alternatives=True)[0])[:, -1:].clone()
         snapshot = [t.clone() for t in self.tensors]
         side = torch.cuda.Stream(device=prefix.device)
         side.wait_stream(torch.cuda.current_stream())
@@ -78,10 +85,12 @@ class Decoder:
 
     def _step(self):
         if self.fast is not None:
-            return self.fast(self.token)
-        if isinstance(self.model, Trefoil):
-            return self.model.step(self.token, self.state)
-        return step3(self.model, self.token, self.state)
+            logits = self.fast(self.token)
+        elif isinstance(self.model, Trefoil):
+            logits = self.model.step(self.token, self.state)
+        else:
+            logits = step3(self.model, self.token, self.state)
+        return logits if self.copy_step is None else self.copy_step(self.token, logits)
 
     def step(self, token):
         if token.shape != self.token.shape or token.device != self.token.device or token.dtype != torch.long:

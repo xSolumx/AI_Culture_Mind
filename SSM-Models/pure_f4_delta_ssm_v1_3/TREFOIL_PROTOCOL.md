@@ -87,3 +87,11 @@ On seed 3109 only, repeat student training with the three-pass shared
 candidate stays fixed. This isolates the teacher substitution as a
 development comparison. Score the additional checkpoint alongside all
 others, with no post-test training or model selection.
+
+## Optional copy comparison
+
+The student selector helped on all three validation seeds at 256 and
+4096. Keep it outside the primary test. Repeat the Shakespeare calibration
+on both distilled architectures and export each policy. Use the identical
+Triton lookup and copy code on both graphs for secondary timing. Include
+greedy decoding and the per-byte model step. Report all results separately.

@@ -76,12 +76,16 @@ def size(tensors):
 
 
 @torch.inference_mode()
-def measure(model, stream, fused=False, passes=None):
+def measure(model, stream, fused=False, passes=None, policy=None):
+    from .dynamic_keys import discover
     x = stream[:257].unsqueeze(0).cuda()
     prefix, tokens = x[:, :128], x[:, 128:256].split(1, 1)
-    expected = model(x[:, :256], **({} if passes is None else dict(passes=passes)))["logits"][:, 128:]
+    full = model(x[:, :256], **({} if passes is None else dict(passes=passes)))["logits"]
+    if policy is not None:
+        full = policy(full, discover(x[:, :256], alternatives=True)[0])
+    expected = full[:, 128:]
     target = x[:, 129:257].flatten()
-    decoder = Decoder(model, prefix, passes, fused=fused)
+    decoder = Decoder(model, prefix, passes, fused=fused, policy=policy)
     original = [t.clone() for t in decoder.tensors]
 
     def restore_cache():
@@ -98,7 +102,11 @@ def measure(model, stream, fused=False, passes=None):
             logits = decoder.step(logits.argmax(-1))
 
     def run_prefill():
-        prefill(model, prefix, passes)
+        logits, _, _ = prefill(model, prefix, passes)
+        if policy is not None:
+            from .trefoil_copy import CopyStep
+            CopyStep(policy, prefix)
+            policy(logits, discover(prefix, alternatives=True)[0])
 
     actual = torch.cat([decoder.step(t).clone() for t in tokens], 1)
     diff = (actual - expected).abs()
