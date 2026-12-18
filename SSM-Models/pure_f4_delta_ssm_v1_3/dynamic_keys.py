@@ -1,0 +1,133 @@
+"""Causal suffix matching and a learned, identity-independent copy decision."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import torch
+from torch import nn
+from torch.nn import functional as F
+
+
+@dataclass(frozen=True)
+class KeyState:
+    history: torch.Tensor  # Raw bytes, no projected KV cache.
+
+
+@dataclass(frozen=True)
+class Match:
+    value: torch.Tensor
+    length: torch.Tensor
+    distance: torch.Tensor
+    previous_count: torch.Tensor
+
+
+def discover(tokens: torch.Tensor, state: KeyState | None = None, *,
+             window: int = 4096, order: int = 6) -> tuple[Match, KeyState]:
+    """Most recent previous occurrence of the longest matching byte suffix.
+
+    Pack each order losslessly in int64. Stable sorting groups identical
+    suffixes by time. The preceding element in that group is the last match,
+    and its successor is already visible at this prediction position.
+    """
+    if not 1 <= order <= 7 or window < 1:
+        raise ValueError("order must be in 1..7 and window positive")
+    if tokens.ndim != 2 or not tokens.shape[1] or tokens.dtype != torch.long:
+        raise ValueError("expected nonempty int64 (batch, length) byte IDs")
+    if state is not None:
+        if (state.history.ndim != 2 or state.history.shape[0] != tokens.shape[0]
+                or state.history.dtype != torch.uint8 or state.history.shape[1] > window + order - 1):
+            raise ValueError("invalid byte history")
+        seq = torch.cat((state.history.long(), tokens), 1)
+    else:
+        seq = tokens
+    batch, size = seq.shape
+    start = size - tokens.shape[1]
+    pos = torch.arange(size, device=seq.device)
+    indices = pos.expand(batch, -1)
+    packed = torch.zeros_like(seq)
+    found = torch.zeros_like(tokens)
+    length = torch.zeros_like(tokens)
+    count = torch.zeros_like(tokens)
+    for n in range(1, min(order, size) + 1):
+        packed = (F.pad(packed[:, :-1], (1, 0)) << 8) | seq
+        keys = packed.masked_fill(pos < n - 1, -1)
+        sorted_keys, permutation = keys.sort(dim=1, stable=True)
+        previous = F.pad(permutation[:, :-1], (1, 0), value=-1)
+        same = sorted_keys.eq(F.pad(sorted_keys[:, :-1], (1, 0), value=-2))
+        same = same & sorted_keys.ge(0) & (permutation - previous <= window)
+        # Count at most two earlier matches within the distance limit.
+        twice = (same & F.pad(same[:, :-1], (1, 0))
+                 & (permutation - F.pad(previous[:, :-1], (1, 0), value=-1) <= window))
+        prior = torch.zeros_like(seq).scatter_(1, permutation, torch.where(same, previous, -1))
+        prior = prior[:, start:]
+        hit = prior >= 0
+        found = torch.where(hit, prior, found)
+        length = torch.where(hit, n, length)
+        repeated = torch.zeros_like(same).scatter_(1, permutation, twice)[:, start:]
+        count = torch.where(hit, 1 + repeated.long(), count)
+    distance = torch.where(length > 0, indices[:, start:] - found, 0)
+    value = seq.gather(1, (found + 1).clamp_max(size - 1)).masked_fill(length == 0, 0)
+    cache = seq[:, -(window + order - 1):].to(torch.uint8).contiguous()
+    return Match(value, length, distance, count), KeyState(cache)
+
+
+class CopyPolicy(nn.Module):
+    """Score a suffix match without per-byte key or value parameters."""
+
+    def __init__(self):
+        super().__init__()
+        self.network = nn.Sequential(nn.Linear(13, 32), nn.SiLU(), nn.Linear(32, 1))
+        nn.init.constant_(self.network[-1].bias, -4.0)
+
+    @staticmethod
+    def features(logits: torch.Tensor, match: Match):
+        # Detach calibration statistics so the backbone never learns to
+        # distort its own confidence to manipulate the copy decision.
+        lp = logits.detach().float().log_softmax(-1)
+        chosen = lp.gather(-1, match.value.unsqueeze(-1)).squeeze(-1)
+        peak = lp.amax(-1)
+        entropy = -(lp.exp() * lp).sum(-1)
+        return torch.cat((
+            F.one_hot(match.length, num_classes=7).float(),
+            torch.stack((chosen.clamp_min(-30) / 10, peak / 5, entropy / 5,
+                         (match.previous_count == 2).float(), match.distance.float().log1p() / 8,
+                         (chosen == peak).float()), -1),
+        ), -1)
+
+    def forward(self, logits: torch.Tensor, match: Match):
+        gate = self.network(self.features(logits, match)).squeeze(-1)
+        return mix_copy(logits, match, gate)
+
+
+def mix_copy(logits: torch.Tensor, match: Match, gate: torch.Tensor):
+    """Mix the neural distribution with an exact point mass on the successor."""
+    lp = logits.float().log_softmax(-1)
+    idx = match.value.unsqueeze(-1)
+    base = lp + F.logsigmoid(-gate).unsqueeze(-1)
+    copied = torch.logaddexp(base.gather(-1, idx), F.logsigmoid(gate).unsqueeze(-1))
+    return torch.where(match.length.unsqueeze(-1) > 0, base.scatter(-1, idx, copied), lp)
+
+
+class DynamicDeltaLM(nn.Module):
+    """One model, one decision rule for ordinary text and delayed queries."""
+
+    def __init__(self, backbone: nn.Module, *, window: int = 4096, order: int = 6):
+        super().__init__()
+        if backbone.config.vocab_size != 256:
+            raise ValueError("dynamic byte memory requires a 256-byte vocabulary")
+        if not 1 <= order <= 6:
+            raise ValueError("policy supports orders 1..6")
+        self.backbone = backbone
+        self.policy = CopyPolicy()
+        self.window = window
+        self.order = order
+
+    def forward(self, tokens, states=None):
+        if states is not None and len(states) != len(self.backbone.blocks) + 1:
+            raise ValueError("expected backbone layers followed by one byte history")
+        result = self.backbone(tokens, None if states is None else states[:-1])
+        match, cache = discover(tokens, None if states is None else states[-1],
+                                window=self.window, order=self.order)
+        return {"logits": self.policy(result["logits"], match),
+                "states": result["states"] + [cache], "match": match}
