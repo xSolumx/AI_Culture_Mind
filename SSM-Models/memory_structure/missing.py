@@ -15,25 +15,53 @@ from .path_audit import measure
 from .world import law
 
 SEEDS = (3821, 3847, 3863)
+BALANCE_SEEDS = (3911, 3923, 3943)
 
 
-def run(output):
+def balanced(truth, seed, newest):
+    import torch
+
+    source = [task(truth, seed + 100000 * i, newest) for i in range(3)]
+    all_data = tuple(
+        torch.cat(parts).flatten(0, 1) for parts in zip(*source, strict=True)
+    )
+    present = torch.where(all_data[-1] != -1)[0][:102400].reshape(400, 256)
+    absent = torch.where(all_data[-1] == -1)[0][:51200].reshape(400, 128)
+    mixed = torch.cat([present[:, :128], absent], 1)
+    return [tuple(x[idx] for x in all_data) for idx in (mixed, present)]
+
+
+def run(output, balance=False):
     result = {
         "environment": environment(),
-        "plan": digest(Path(__file__).with_name("MISSING_PROTOCOL.md")),
+        "plan": digest(
+            Path(__file__).with_name(
+                "BALANCE_PROTOCOL.md" if balance else "MISSING_PROTOCOL.md"
+            )
+        ),
         "rows": [],
     }
     for wi, world in enumerate(WORLDS):
-        for si, seed in enumerate(SEEDS):
+        for si, seed in enumerate(BALANCE_SEEDS if balance else SEEDS):
             truth = law(world, seed)
             newest = (wi + si) % 2
-            data = task(truth, seed, newest)
+            both = (
+                balanced(truth, seed, newest)
+                if balance
+                else [task(truth, seed, newest)] * 2
+            )
             for hide in (False, True):
-                model, choice, history = learn(data, seed + 2, hide_missing=hide)
+                data = both[int(hide)]
+                model, choice, history = learn(
+                    data, seed + 2, hide_missing=hide and not balance
+                )
                 row = dict(
                     world=world,
                     seed=seed,
-                    hidden=hide,
+                    hidden=hide and not balance,
+                    training=("present" if hide else "mixed")
+                    if balance
+                    else ("masked" if hide else "full"),
                     missing=int((data[-1] == -1).sum()),
                     history=history,
                     decision=choice.tolist(),
@@ -61,7 +89,7 @@ def run(output):
                 print(
                     world,
                     seed,
-                    "masked" if hide else "all",
+                    row["training"],
                     row["meanings"],
                     row["graph"],
                     row["passed"],
@@ -76,4 +104,6 @@ def run(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    run(parser.parse_args().output)
+    parser.add_argument("--balance", action="store_true")
+    args = parser.parse_args()
+    run(args.output, args.balance)
