@@ -31,7 +31,7 @@ def _cell(Input, Token, Gates, Hidden, Cell, Scale, Normalized, FIRST: tl.conste
 class Stream:
     """Capture after prefill. The logits buffer is overwritten on each replay."""
 
-    def __init__(self, m, prefix):
+    def __init__(self, m, prefix, policy=None):
         if (
             m.training
             or not torch.is_inference_mode_enabled()
@@ -61,6 +61,15 @@ class Stream:
             m.first.bias_ih_l0 + m.first.bias_hh_l0,
         )
         self.bias = m.second.bias_ih_l0 + m.second.bias_hh_l0
+        self.copy_step = None
+        if policy is not None:
+            from pure_f4_delta_ssm_v1_3.dynamic_keys import discover
+            from pure_f4_delta_ssm_v1_3.trefoil_copy import CopyStep
+
+            self.copy_step = CopyStep(policy, prefix)
+            self.tensors.append(self.copy_step.history)
+            match = discover(prefix, alternatives=True)[0]
+            self.initial = policy(out["logits"], match)[:, -1:].clone()
         snapshot = [t.clone() for t in self.tensors]
         side = torch.cuda.Stream()
         side.wait_stream(torch.cuda.current_stream())
@@ -114,7 +123,8 @@ class Stream:
             r, m.down(act), z, m.final.weight, x, z, False, 192, 256, num_warps=1
         )
         self.pos.add_(1)
-        return F.linear(z, m.embedding.weight)
+        scores = F.linear(z, m.embedding.weight)
+        return scores if self.copy_step is None else self.copy_step(self.token, scores)
 
     def step(self, token):
         if (

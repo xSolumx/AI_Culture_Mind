@@ -52,3 +52,41 @@ def test_stream():
     torch.testing.assert_close(got, z[:, 137:], atol=2e-4, rtol=2e-4)
     with pytest.raises(ValueError):
         Stream(m, ids[:, :127])
+
+
+@pytest.mark.skipif(
+    not torch.cuda.is_available() or torch.cuda.get_device_capability() != (7, 5),
+    reason="SM75",
+)
+@torch.inference_mode()
+def test_copy_step_and_sampling():
+    from pure_f4_delta_ssm_v1_3.dynamic_keys import SuffixPolicy, discover
+
+    from .decode import Stream
+    from .sample import generate
+
+    torch.manual_seed(108)
+    model = RecurrentLM().cuda().eval()
+    policy = SuffixPolicy().cuda().eval()
+    ids = torch.randint(5, (1, 315), device="cuda")
+    stream = Stream(model, ids[:, :139], policy)
+    logits = model(ids)["logits"]
+    full = policy(logits, discover(ids, alternatives=True)[0])
+    got = torch.cat(
+        [stream.initial] + [stream.step(t).clone() for t in ids[:, 139:].split(1, 1)], 1
+    )
+    torch.testing.assert_close(got, full[:, 138:], atol=2e-4, rtol=2e-4)
+    assert generate(model, "R", 0) == "R"
+    with pytest.raises(ValueError):
+        generate(model, "", 1)
+
+
+def test_scoring_categories():
+    from .breakdown import categories
+
+    data = torch.tensor(list(b"DUKE OF YORK:\nO love!\n"))
+    masks = categories(data)
+    assert (sum(masks.values()) == 1).all()
+    assert masks["speaker"].sum() == 13
+    assert masks["word_start"].sum() == 2
+    assert masks["word_rest"].sum() == 3
