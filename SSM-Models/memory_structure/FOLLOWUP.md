@@ -1,0 +1,7 @@
+# Can the learned rotations alone identify the address system?
+
+This follow-up was designed after reviewing the [first cohort](PROTOCOL.md) and its [margins](artifacts/margins_sm75.json). The first models suggest that one cutoff for every pair can separate Spin more often than the single view. The question is whether we can recover that partition from the continuous action similarity alone, ignoring even the trained cutoff and never comparing lists of matches.
+
+For each model, find all possible nontrivial partitions that a threshold on direct similarity could give, subject to the existing requirements of sufficient observations per extension, deterministic continuation and regular permutation closure. Accept exactly one solution. Refuse ambiguity. Search without reference to the world, address count, retrieval answers, target states or classifier thresholds. Check all recovered edges only after inference. Do not select the overlap rule when this method fails.
+
+Use the first 18 weights for retrospective analysis. Separately train new paired checkpoints on seeds 3371, 3391 and 3413 with the same three generators of synthetic worlds, run length and procedure. Each run gets its own training examples and permutation as in the first experiment. Record the untrained result too. Report exact recovery out of nine per architecture for unique direct partitions, learned hard choices and the original overlap compiler. This exploratory comparison asks only about recovery. It reuses the three task families and does not expand the language or scaling claim.
