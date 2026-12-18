@@ -211,6 +211,12 @@
 > [current model inventory](MODEL_STATUS.md).
 
 > **2026-12-18 Pure Exceptional Delta SSM v1.3.2.**
+> The [dynamic-key study](pure_f4_delta_ssm_v1_3/DYNAMIC_RESULTS.md) reports
+> a three-seed Tiny Shakespeare quality win with four-layer Delta and the
+> G12 optimizer. Both backbones benefit from the same selector. Mamba-2
+> trains and decodes faster.
+>
+> **Earlier transport and pointer experiments.**
 > The [follow-up architecture tests](pure_f4_delta_ssm_v1_3/PROTECTED_RESULTS.md)
 > put the compact four-row model at 2.5982 validation bits/byte and 5,760
 > cache bytes. A separate pointer model learns 4K overwrite for known keys.

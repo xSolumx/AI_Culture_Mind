@@ -6,7 +6,13 @@ This folder is the isolated correctness and evidence boundary for the v1.3
 frontier. The model is not a renamed v1.2 and does not inherit its language-
 quality or throughput claims.
 
-**2026-12-18 architecture update.** The [repair log and measured results](PROTECTED_RESULTS.md)
+**2026-12-18 dynamic keys.** The [four-layer Delta and Mamba-2 comparison](DYNAMIC_RESULTS.md)
+reports 2.4094 versus 2.4514 held-out Tiny Shakespeare bits per byte with
+the same learned suffix selector. Mamba-2 runs faster. Dynamic retrieval
+transfers to unseen keys in a controlled task and struggles with overlapping
+alphabets. [Run the exported models](DYNAMIC_RESULTS.md#checkpoints-and-reproduction).
+
+**Earlier architecture update.** The [repair log and measured results](PROTECTED_RESULTS.md)
 cover a four-row text model (2.5982 validation bits/byte, 5,760 cache bytes)
 and a separate pointer model for key-directed copying. The latter solves
 the two-key 4K overwrite task with unfamiliar values and fails on unfamiliar

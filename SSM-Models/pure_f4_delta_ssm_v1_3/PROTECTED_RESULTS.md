@@ -2,6 +2,9 @@
 
 **18 December 2026 · WSL · RTX 2070 SUPER · SM75 · FP32**
 
+The [dynamic-key follow-up](DYNAMIC_RESULTS.md) integrates the selector with
+these compact exports and reports a separate paired four-layer comparison.
+
 Use the **compact four-row Delta** as the local text reference. The **pointer**
 model is useful for a separate two-key retrieval experiment. Keep both
 experimental. The [earlier E6 cohort](LEAN_E6_RESULTS.md) remains the record

@@ -182,7 +182,11 @@ approximated on the Albert state.
   follow-up](../../SSM-Models/pure_f4_delta_ssm_v1_3/PROTECTED_RESULTS.md),
   four working rows improve on scalar decay across the same seeds.
   A separate copy path transfers to novel values under familiar keys.
-  The long-training ladder remains open.
+  The [dynamic-key study](../../SSM-Models/pure_f4_delta_ssm_v1_3/DYNAMIC_RESULTS.md)
+  extends this to unseen keys on controlled tasks. Four-layer Delta with
+  G12 optimization beats Mamba-2 on held-out Tiny Shakespeare across three
+  seeds. The experiment uses no exceptional transport. Overlapping alphabets
+  and long training remain open.
 - Hybrid Memory v1.4/v1.4.5 is a separate active model workspace. Its G15A
   exact SM75/FP32 primary cohort passes across three seeds: full Spin `S`
   reaches 1.0 symmetry macro versus 0.2 for commuting `C` and 0.1 for `I` and

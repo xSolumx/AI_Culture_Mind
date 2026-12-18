@@ -66,7 +66,8 @@ having a same-named wheel installed is insufficient.
 
 | Backend | Result on SM75 | Eligibility boundary |
 |---|---|---|
-| Pure Exceptional v1.3.2 primitive F4/E6 | pass | Native `sm_75` CUDA, 97 WSL tests passed. [Representative training](../pure_f4_delta_ssm_v1_3/SM75_PRIMITIVE_TRANSPORT_RESULTS.md) and [repaired 4K cache and prefill](../pure_f4_delta_ssm_v1_3/LEAN_E6_RESULTS.md#cache-storage) pass. Eager decode and text quality remain behind Mamba-2. |
+| Pure Exceptional v1.3.2 primitive F4/E6 | pass | Native `sm_75` CUDA, 126 package tests passed. [Representative training](../pure_f4_delta_ssm_v1_3/SM75_PRIMITIVE_TRANSPORT_RESULTS.md) and [repaired 4K cache and prefill](../pure_f4_delta_ssm_v1_3/LEAN_E6_RESULTS.md#cache-storage) pass. E6 text quality remains behind Mamba-2. |
+| Four-layer Delta with dynamic keys | pass | [SM75 streaming and CUDA graph results](../pure_f4_delta_ssm_v1_3/DYNAMIC_RESULTS.md#sm75-runtime) verify 12,741 bytes of retained state, plus graph working allocations. Mamba-2 decodes faster. Delta wins the paired Tiny Shakespeare quality comparison with transport disabled. |
 | Mamba-3 SISO | pass | native training forward/backward; complete finite input and all-parameter gradients |
 | Mamba-3 MIMO | fail | TileLang selects an SM80 TF32 MMA path; no fallback and no SM75 baseline |
 | FLA GDN2 fused recurrent | fail training qualification | finite output/input gradient, but recurrent-core parameter gradients are absent; inference mode is not a training baseline |
