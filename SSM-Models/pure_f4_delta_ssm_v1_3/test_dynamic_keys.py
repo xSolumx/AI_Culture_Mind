@@ -27,7 +27,7 @@ def test_discovery_matches_strictly_causal_oracle_and_stream(order, window):
         cache, pieces = None, []
         for part in x.split(chunks, dim=1):
             match, cache = discover(part, cache, order=order, window=window)
-            pieces.append(torch.stack(list(vars(match).values()), -1))
+            pieces.append(torch.stack(list(vars(match).values())[:4], -1))
             assert cache.history.untyped_storage().nbytes() <= len(x) * (window + order - 1)
         assert torch.equal(torch.cat(pieces, 1), expected)
 

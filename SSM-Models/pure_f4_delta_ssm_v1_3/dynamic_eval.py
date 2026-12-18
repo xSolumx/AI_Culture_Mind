@@ -56,10 +56,11 @@ def episodes(rng, length, live, width, *, unseen, batch=32):
 def policy_examples(model, x, y, *, last):
     with torch.no_grad():
         logits = model.backbone(x)["logits"]
-        match = discover(x)[0]
+        match = discover(x, alternatives=model.select_length)[0]
         features = model.policy.features(logits, match)
         target = logits.log_softmax(-1).gather(-1, y.unsqueeze(-1)).squeeze(-1)
-        record = torch.cat((features, target[..., None], (match.value == y).float()[..., None]), -1)
+        values = match.alternatives[..., 0] if model.select_length else match.value[..., None]
+        record = torch.cat((features, target[..., None], (values == y[..., None]).float()), -1)
         if last:
             return record[:, -1]
         return record[match.length > 0]
@@ -80,9 +81,14 @@ def calibrate(model, train, seed):
     for _ in range(500):
         rows = torch.cat([bank[torch.randint(len(bank), (count,), device="cuda")]
                           for bank, count in ((text, 768), (synth, 48))])
-        gate = model.policy.network(rows[:, :-2]).squeeze(-1)
-        base = rows[:, -2] + F.logsigmoid(-gate)
-        loss = -torch.where(rows[:, -1].bool(), torch.logaddexp(base, F.logsigmoid(gate)), base).mean()
+        if model.select_length:
+            weights = model.policy.weights(rows[:, :-7])
+            copies = weights[:, 1:].masked_fill(rows[:, -6:] == 0, -torch.inf)
+            loss = -torch.cat((weights[:, :1] + rows[:, -7:-6], copies), -1).logsumexp(-1).mean()
+        else:
+            gate = model.policy.network(rows[:, :-2]).squeeze(-1)
+            base = rows[:, -2] + F.logsigmoid(-gate)
+            loss = -torch.where(rows[:, -1].bool(), torch.logaddexp(base, F.logsigmoid(gate)), base).mean()
         opt.zero_grad(set_to_none=True)
         loss.backward()
         opt.step()
@@ -99,7 +105,7 @@ def score_text(model, samples):
         digest.update(y.numpy().tobytes())
         x, y = x.cuda(), y.cuda()
         base = model.backbone(x)["logits"]
-        match = discover(x)[0]
+        match = discover(x, alternatives=model.select_length)[0]
         full = model.policy(base, match)
         hit = (match.length > 0)
         totals += torch.stack((F.cross_entropy(base.flatten(0, 1), y.flatten(), reduction="sum"),
@@ -142,12 +148,13 @@ def recall(model, seed, length, live, width, *, repeats=2):
 
 def load_dynamic(path):
     data = torch.load(path, map_location="cpu", weights_only=True)
-    model = DynamicDeltaLM(ExceptionalDeltaLM(ExceptionalDeltaConfig(**data["config"])))
+    model = DynamicDeltaLM(ExceptionalDeltaLM(ExceptionalDeltaConfig(**data["config"])),
+                           select_length=data.get("select_length", False))
     model.load_state_dict(data["model"], strict=True)
     return model.eval()
 
 
-def run(source: Path, output: Path, *, deep=False):
+def run(source: Path, output: Path, *, deep=False, select_length=False):
     start, env = revision(), environment()
     train, tr = tiny_shakespeare_bytes("train", offline=True)
     valid, va = tiny_shakespeare_bytes("validation", offline=True)
@@ -168,10 +175,11 @@ def run(source: Path, output: Path, *, deep=False):
             if family != "compact" or found != seed:
                 raise ValueError("wrong compact model")
         _seed_all(seed)
-        model = DynamicDeltaLM(base.requires_grad_(False)).eval().cuda()
+        model = DynamicDeltaLM(base.requires_grad_(False), select_length=select_length).eval().cuda()
         calibration = calibrate(model, train, seed)
         target = output / f"dynamic_{seed}.pt"
-        torch.save(dict(model=model.state_dict(), config=asdict(base.config), seed=seed), target)
+        torch.save(dict(model=model.state_dict(), config=asdict(base.config), seed=seed,
+                        select_length=select_length), target)
         model = load_dynamic(target).cuda()
         text = score_text(model, batches(configuration(seed, MAMBA), valid))
         print(seed, text, flush=True)
@@ -184,7 +192,7 @@ def run(source: Path, output: Path, *, deep=False):
     if start != revision():
         raise RuntimeError("checkout changed")
     write_json(output / "dynamic.json", dict(revision=start, environment=env, results=results,
-               train_sha256=tr, validation_sha256=va, deep=deep))
+               train_sha256=tr, validation_sha256=va, deep=deep, select_length=select_length))
 
 
 if __name__ == "__main__":
@@ -192,5 +200,6 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--deep", action="store_true")
+    parser.add_argument("--select-length", action="store_true")
     args = parser.parse_args()
-    run(args.source, args.output, deep=args.deep)
+    run(args.source, args.output, deep=args.deep, select_length=args.select_length)

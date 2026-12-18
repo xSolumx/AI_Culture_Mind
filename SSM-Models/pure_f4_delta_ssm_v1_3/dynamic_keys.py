@@ -20,10 +20,11 @@ class Match:
     length: torch.Tensor
     distance: torch.Tensor
     previous_count: torch.Tensor
+    alternatives: torch.Tensor | None = None
 
 
 def discover(tokens: torch.Tensor, state: KeyState | None = None, *,
-             window: int = 4096, order: int = 6) -> tuple[Match, KeyState]:
+             window: int = 4096, order: int = 6, alternatives: bool = False) -> tuple[Match, KeyState]:
     """Most recent previous occurrence of the longest matching byte suffix.
 
     Pack each order losslessly in int64. Stable sorting groups identical
@@ -49,6 +50,7 @@ def discover(tokens: torch.Tensor, state: KeyState | None = None, *,
     found = torch.zeros_like(tokens)
     length = torch.zeros_like(tokens)
     count = torch.zeros_like(tokens)
+    records = []
     for n in range(1, min(order, size) + 1):
         packed = (F.pad(packed[:, :-1], (1, 0)) << 8) | seq
         keys = packed.masked_fill(pos < n - 1, -1)
@@ -66,10 +68,22 @@ def discover(tokens: torch.Tensor, state: KeyState | None = None, *,
         length = torch.where(hit, n, length)
         repeated = torch.zeros_like(same).scatter_(1, permutation, twice)[:, start:]
         count = torch.where(hit, 1 + repeated.long(), count)
+        if alternatives:
+            third = same & F.pad(same[:, :-1], (1, 0)) & F.pad(same[:, :-2], (2, 0))[:, :size]
+            third = third & (permutation - F.pad(previous[:, :-2], (2, 0))[:, :size] <= window)
+            frequent = torch.zeros_like(same).scatter_(1, permutation, third)[:, start:]
+            candidate = seq.gather(1, (prior + 1).clamp_max(size - 1))
+            records.append(torch.stack((candidate.masked_fill(~hit, 0),
+                            torch.where(hit, indices[:, start:] - prior, 0),
+                            hit.long() + repeated.long() + frequent.long()), -1))
     distance = torch.where(length > 0, indices[:, start:] - found, 0)
     value = seq.gather(1, (found + 1).clamp_max(size - 1)).masked_fill(length == 0, 0)
     cache = seq[:, -(window + order - 1):].to(torch.uint8).contiguous()
-    return Match(value, length, distance, count), KeyState(cache)
+    candidates = None
+    if alternatives:
+        records.extend([torch.zeros_like(records[0])] * (order - len(records)))
+        candidates = torch.stack(records, -2)
+    return Match(value, length, distance, count, candidates), KeyState(cache)
 
 
 class CopyPolicy(nn.Module):
@@ -109,17 +123,53 @@ def mix_copy(logits: torch.Tensor, match: Match, gate: torch.Tensor):
     return torch.where(match.length.unsqueeze(-1) > 0, base.scatter(-1, idx, copied), lp)
 
 
+class SuffixPolicy(nn.Module):
+    """Learn which match length, if any, predicts the successor."""
+
+    def __init__(self):
+        super().__init__()
+        self.network = nn.Sequential(nn.Linear(6 * 6 + 2, 64), nn.SiLU(), nn.Linear(64, 6))
+        nn.init.constant_(self.network[-1].bias, -4)
+
+    @staticmethod
+    def features(logits, match):
+        values, distance, count = match.alternatives.unbind(-1)
+        lp = logits.detach().float().log_softmax(-1)
+        score = lp.gather(-1, values)
+        peak = lp.amax(-1, keepdim=True)
+        entropy = -(lp.exp() * lp).sum(-1, keepdim=True)
+        return torch.cat((peak / 5, entropy / 5, score.clamp_min(-30) / 10,
+                          distance.float().log1p() / 8, (count == 1).float(),
+                          (count == 2).float(), (count >= 3).float(), (score == peak).float()), -1)
+
+    def weights(self, features):
+        available = features[..., 8:14] > 0
+        scores = self.network(features).masked_fill(~available, -torch.inf)
+        return F.pad(scores, (1, 0), value=0).log_softmax(-1)
+
+    def forward(self, logits, match):
+        weights = self.weights(self.features(logits, match))
+        base = logits.float().log_softmax(-1) + weights[..., :1]
+        extra = torch.zeros_like(base).scatter_add(-1, match.alternatives[..., 0],
+                                                   weights[..., 1:].exp())
+        return torch.logaddexp(base, extra.clamp_min(1e-38).log().masked_fill(extra == 0, -torch.inf))
+
+
 class DynamicDeltaLM(nn.Module):
     """One model, one decision rule for ordinary text and delayed queries."""
 
-    def __init__(self, backbone: nn.Module, *, window: int = 4096, order: int = 6):
+    def __init__(self, backbone: nn.Module, *, window: int = 4096, order: int = 6,
+                 select_length: bool = False):
         super().__init__()
         if backbone.config.vocab_size != 256:
             raise ValueError("dynamic byte memory requires a 256-byte vocabulary")
         if not 1 <= order <= 6:
             raise ValueError("policy supports orders 1..6")
         self.backbone = backbone
-        self.policy = CopyPolicy()
+        if select_length and order != 6:
+            raise ValueError("length selection requires all six orders")
+        self.select_length = select_length
+        self.policy = SuffixPolicy() if select_length else CopyPolicy()
         self.window = window
         self.order = order
 
@@ -128,6 +178,6 @@ class DynamicDeltaLM(nn.Module):
             raise ValueError("expected backbone layers followed by one byte history")
         result = self.backbone(tokens, None if states is None else states[:-1])
         match, cache = discover(tokens, None if states is None else states[-1],
-                                window=self.window, order=self.order)
+                                window=self.window, order=self.order, alternatives=self.select_length)
         return {"logits": self.policy(result["logits"], match),
                 "states": result["states"] + [cache], "match": match}
