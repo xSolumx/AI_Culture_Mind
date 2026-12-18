@@ -1,0 +1,7 @@
+# Do explicit absences help identify reusable addresses?
+
+The [transfer result](artifacts/transfer_sm75.json) suggested a difference between training on completed graphs and learning single reads when some answers are missing. Run a **paired experiment** using the original [order task](ORDER_PROTOCOL.md) with fresh seeds 3821, 3847 and 3863. Keep all three worlds, the same three-view model, per-example targets, model initialization, 400 updates of 256 records, bit assignments, learning rate, optimizer, and order of examples fixed within a pair.
+
+One arm learns from every recorded answer. The second arm receives no gradient from missing answers. Average its loss over the remaining examples. This yields fewer supervised examples and proportionately more weight on present answers. It does not identify a unique causal mechanism beyond the changed loss. Do not introduce supervision of intermediate states.
+
+Use the original overlap rule in both arms, without any answer replay. Refuse contradictions. Audit every transition and both bit meanings. For each system use the unmodified graph evaluation on new maps of 3, 8, 32 and 128 links, before and after the first-link edit. Count complete runs only. Require at least eight of nine in the fully supervised arm and a lead of at least three complete runs over the masked arm to support the hypothesis. Report equal performance, failure or reversal explicitly. The test diagnoses the effect of showing absences in the local task. It cannot by itself establish why training only on long routes failed.

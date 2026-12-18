@@ -35,7 +35,7 @@ def task(truth, seed, newest_symbol):
     return x, v, bit, y
 
 
-def objective(logits, decision, v, y):
+def objective(logits, decision, v, y, *, hide_missing=False):
     # Reorder the oldest-first scan probabilities back to original write positions.
     rev = last_match(logits.flip(-1))
     rev = torch.cat([rev[..., :-1].flip(-1), rev[..., -1:]], -1)
@@ -44,10 +44,14 @@ def objective(logits, decision, v, y):
         rev + F.logsigmoid(-decision[:, None]),
     )
     wrong = F.pad(v, (0, 1), value=-1) != y[:, None]
-    return -prob.masked_fill(wrong, -torch.inf).logsumexp(-1).mean()
+    losses = -prob.masked_fill(wrong, -torch.inf).logsumexp(-1)
+    if hide_missing:
+        present = y != -1
+        return (losses * present).sum() / present.sum().clamp_min(1)
+    return losses.mean()
 
 
-def learn(data, seed):
+def learn(data, seed, *, hide_missing=False):
     torch.manual_seed(seed)
     model = AddressModel(4, "spin").cuda()
     choice = torch.nn.Parameter(torch.zeros(2, device="cuda"))
@@ -58,7 +62,7 @@ def learn(data, seed):
             0.001 + 0.044 * (1 + math.cos(math.pi * i / 400)) / 2
         )
         opt.zero_grad(set_to_none=True)
-        loss = objective(model(x), choice[b], v, y)
+        loss = objective(model(x), choice[b], v, y, hide_missing=hide_missing)
         loss.backward()
         opt.step()
         if i in (0, 100, 200, 399):
