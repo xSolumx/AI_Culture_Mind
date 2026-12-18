@@ -7,6 +7,24 @@ import torch
 from .benchmark_train import TrainingConfig, _build_model
 from .model import ExceptionalDeltaConfig, ExceptionalDeltaLM, ExceptionalDeltaState
 from .protected import previous_valid
+from .protected_recall import examples, passed
+
+
+def test_task_requires_last_matching_key_and_balances_query_types():
+    x, y, changed = examples(100, 64, torch.Generator().manual_seed(2819))
+    assert changed.sum() == 50
+    for tokens, label, overwrite in zip(x, y, changed, strict=True):
+        keys = tokens[:-1].le(2).nonzero().flatten()
+        assert keys.numel() == 3 and keys[-1] < 24
+        assert tokens[keys[:2]].unique().numel() == 2
+        assert tokens[keys + 1].unique().numel() == 3
+        matches = keys[tokens[keys] == tokens[-1]]
+        assert matches.numel() == 1 + int(overwrite)
+        assert tokens[matches[-1] + 1] == label
+    stats = dict(overwrite=1.0, untouched=0.95, wiped_overwrite=0.125, wiped_untouched=0.125)
+    assert passed({"scores": {"4096": stats}})
+    assert not passed({"scores": {"4096": {**stats, "untouched": 0.89}}})
+    assert not passed({"scores": {"4096": {**stats, "wiped_overwrite": 0.76}}})
 
 
 def tiny(**kwargs):
