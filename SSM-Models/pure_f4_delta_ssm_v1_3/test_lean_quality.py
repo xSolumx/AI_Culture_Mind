@@ -4,6 +4,7 @@ import pytest
 import torch
 
 from .lean_history import LENGTHS, SUFFIX, history_batches
+from .lean_survival import distance, ordered_norm
 from .analyze_lean_quality import score_check, target_digest, verdict
 from .benchmark_train import _file_sha256
 from .lean_quality import COUNTS, DEAD, DECAY, FULL, MAMBA, SEEDS, check_cell, check_pair, configuration
@@ -71,3 +72,20 @@ def test_history_sweep_matches_disjoint_targets_and_next_byte_alignment():
         if reference is not None:
             assert torch.equal(targets, reference)
         reference = targets
+
+
+def test_survival_norm_chronology_and_prediction_distance():
+    torch.manual_seed(80)
+    matrices = torch.randn(3, 8, 3, 3, dtype=torch.float64)
+    product = torch.eye(3, dtype=torch.float64)
+    for step in matrices.unbind(dim=1):
+        product = step @ product
+    torch.testing.assert_close(ordered_norm(matrices), torch.linalg.matrix_norm(product, ord=2))
+    with pytest.raises(ValueError):
+        ordered_norm(matrices[:, :3])
+    p = torch.tensor([[[0.75, 0.25]]]).log()
+    y = torch.tensor([[0]])
+    assert distance(p, p, y)["mean_tv"] == 0.0
+    result = distance(p, p.flip(-1), y)
+    assert result["argmax_flips"] == 1
+    assert result["mean_tv"] == pytest.approx(0.5)
