@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import sys
+from dataclasses import replace
 
 import pytest
 import torch
@@ -179,8 +180,6 @@ def test_decay_only_preserves_exact_compensation_without_value_transport() -> No
         block.action_controller.bias.fill_(1.0)
     tokens = torch.tensor([[1, 2, 3]])
     state = model(tokens[:, :2])["states"][0]
-    from dataclasses import replace
-
     theta = block.action_controller.bias * model.config.action_coordinate_scale
     scale = torch.exp(-block.action.log_operator_norm_bound(theta))
     assert 0 < scale.item() < 1
@@ -360,6 +359,30 @@ def test_full_streaming_state_makes_chunked_model_exact() -> None:
         second = model(tokens[:, 3:], states=first["states"])
     chunked = torch.cat((first["logits"], second["logits"]), dim=1)
     torch.testing.assert_close(chunked, full, rtol=2e-11, atol=2e-11)
+
+
+@pytest.mark.parametrize("transport,decay", [(True, False), (False, True), (False, False)])
+def test_inference_cache_owns_only_live_state_and_preserves_stream(transport, decay):
+    torch.manual_seed(117)
+    model = _tiny(
+        action_geometry="canonical_product", action_event_stride=4,
+        primitive_backend="reference", primitive_sequence_backend="chunked_parallel",
+        primitive_transport_enabled=transport, primitive_decay_only=decay,
+        channel_mixer="swiglu", readout_mode="vector",
+    ).double().eval()
+    tokens = torch.randint(0, 256, (1, 16))
+    with torch.inference_mode():
+        full = model(tokens)
+        states, parts = None, []
+        for chunk in (tokens[:, :12], *tokens[:, 12:].split(1, dim=1)):
+            result = model(chunk, states=states)
+            parts.append(result["logits"])
+            states = result["states"]
+            for state in states:
+                for tensor in (state.memory, state.convolution):
+                    assert tensor.untyped_storage().nbytes() == tensor.numel() * tensor.element_size()
+        torch.testing.assert_close(torch.cat(parts, dim=1), full["logits"], atol=1e-8, rtol=2e-6)
+        torch.testing.assert_close(states[0].memory, full["states"][0].memory, atol=1e-8, rtol=2e-6)
 
 
 def test_custom_generator_bank_removes_exceptional_action_ceiling() -> None:

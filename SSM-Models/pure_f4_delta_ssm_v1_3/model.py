@@ -555,16 +555,14 @@ class ExceptionalDeltaBlock(nn.Module):
             event_indices = list(event_positions)
             if self.action_controller is None:
                 raise AssertionError("primitive action controller is unavailable")
-            event_coordinates = self.action_controller(value[:, event_indices]).reshape(
-                value.shape[0],
-                len(event_positions),
-                self.config.action_factors,
-                self.action.coordinate_dim,
-            )
-            event_coordinates = (
-                event_coordinates[:, :, 0, :]
-                * self.config.action_coordinate_scale
-            )
+            if not event_count and not torch.is_grad_enabled():
+                # 31 of every 32 cached steps have no action to predict.
+                event_coordinates = value.new_empty(
+                    (value.shape[0], 0, self.action.coordinate_dim)
+                )
+            else:
+                event_coordinates = self.action_controller(value[:, event_indices])
+                event_coordinates = event_coordinates * self.config.action_coordinate_scale
             if valid_mask is not None and event_positions:
                 event_coordinates = event_coordinates * valid_mask[
                     :, event_indices, None
@@ -722,6 +720,13 @@ class ExceptionalDeltaBlock(nn.Module):
             channel_input = self.channel_norm(hidden)
             channel_update = self.channel(channel_input)
             hidden = hidden + self.dropout(channel_update)
+        if not torch.is_grad_enabled():
+            # A contiguous suffix (especially at batch 1) can still retain the
+            # full prefix. Give inference state its own bounded storage.
+            if self.local is not None:
+                next_convolution = next_convolution.clone(memory_format=torch.contiguous_format)
+            if hidden.shape[1] > 1:
+                final_memory = final_memory.clone(memory_format=torch.contiguous_format)
         return hidden, ExceptionalDeltaState(
             final_memory, next_convolution, next_phase
         )
