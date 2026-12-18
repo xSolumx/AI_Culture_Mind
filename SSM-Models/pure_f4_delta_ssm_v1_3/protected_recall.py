@@ -82,7 +82,7 @@ def passed(row: dict) -> bool:
                for k in ("overwrite", "untouched"))
 
 
-def train(seed: int, arm: str, output: Path):
+def train(seed: int, arm: str, output: Path, *, anneal: bool = False):
     _seed_all(seed)
     cfg = TrainingConfig(
         seed=seed, steps=600, batch_size=32, sequence_length=64, memory_width=8,
@@ -90,11 +90,17 @@ def train(seed: int, arm: str, output: Path):
     )
     rng = torch.Generator().manual_seed(seed)
     model = _build_model(arm, cfg).cuda()
+    if anneal:
+        for block in model.blocks:
+            torch.nn.init.constant_(block.binding.admission.bias, -0.75)
     initial = _parameter_sha256(model)
     optimizer = torch.optim.AdamW(model.parameters(), lr=cfg.learning_rate, weight_decay=cfg.weight_decay)
     losses = {}
     digest = hashlib.sha256()
     for step in range(1, cfg.steps + 1):
+        if anneal:
+            for block in model.blocks:
+                block.binding.relaxation = min(1.0, max(0.0, (500 - step) / 200))
         x, y, _ = examples(cfg.batch_size, cfg.sequence_length, rng)
         digest.update(x.numpy().tobytes())
         digest.update(y.numpy().tobytes())
@@ -115,6 +121,60 @@ def train(seed: int, arm: str, output: Path):
                scores={str(length): evaluate(model, seed, length) for length in LENGTHS})
     print(seed, arm, losses[600], row["scores"]["4096"], flush=True)
     return row
+
+
+@torch.inference_mode()
+def admission_rates(seed: int, path: Path):
+    """Measure decisions on an independent 128-token batch with true hard routing."""
+    data = torch.load(path, weights_only=True, map_location="cpu")
+    model = _build_model(ACTIVE, TrainingConfig(**data["config"]))
+    model.load_state_dict(data["model"])
+    model.cuda().eval()
+    x = examples(128, 128, torch.Generator().manual_seed(seed + 200_000))[0].cuda()
+    rates = []
+
+    def observe(module, inputs, out):
+        gate = out["write_gate"][:, :, 1]
+        rates.append(dict(value=float(gate[(x >= 16) & (x < 24)].mean()),
+                          filler=float(gate[x >= 32].mean()), query=float(gate[:, -1].mean()),
+                          slots=out["write_key"][:, :, 1, 4:].mean((0, 1)).tolist()))
+
+    for block in model.blocks:
+        block.binding.register_forward_hook(observe)
+    model(x)
+    return rates
+
+
+def continuation(previous: Path, output: Path):
+    import json
+
+    start = revision()
+    env = environment()
+    history = json.loads((previous / "recall.json").read_text(encoding="utf-8"))
+    if history["environment"] != env:
+        raise RuntimeError("runtime mismatch")
+    output.mkdir(parents=True, exist_ok=True)
+    results = []
+    for seed in SEEDS:
+        old, = [r for r in history["results"] if r["seed"] == seed and r["arm"] == ACTIVE]
+        name = f"{ACTIVE}_{seed}.pt"
+        if _file_sha256(previous / name) != old["checkpoint_sha256"]:
+            raise ValueError("baseline checkpoint changed")
+        row = train(seed, ACTIVE, output, anneal=True)
+        if (old["training_sha256"] != row["training_sha256"] or
+                any(old["scores"][k]["examples_sha256"] != metric["examples_sha256"]
+                    for k, metric in row["scores"].items())):
+            raise ValueError("example drift")
+        row["before"] = admission_rates(seed, previous / name)
+        row["after"] = admission_rates(seed, output / name)
+        results.append(row)
+    if revision() != start:
+        raise RuntimeError("source drift")
+    write_json(output / "continuation.json", dict(
+        revision=start, environment=env, results=results, passed=all(map(passed, results)),
+        previous_sha256=_file_sha256(previous / "recall.json"),
+        sources={n: _file_sha256(ROOT / n) for n in ("protected.py", "protected_recall.py")},
+    ))
 
 
 def run(output: Path):
@@ -147,4 +207,9 @@ def run(output: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    run(parser.parse_args().output)
+    parser.add_argument("--continue-from", type=Path)
+    args = parser.parse_args()
+    if args.continue_from is None:
+        run(args.output)
+    else:
+        continuation(args.continue_from, args.output)

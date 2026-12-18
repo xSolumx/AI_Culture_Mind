@@ -36,6 +36,9 @@ class BindingController(nn.Module):
         self.admission = nn.Linear(2 * width, 1)
         self.payload = nn.Linear(width, value_dim, bias=False)
         self.read_gate = nn.Linear(width, 1)
+        # A continuation experiment can opt into a smooth training phase.
+        # Inference and the original experiment always use hard replacement.
+        self.relaxation = 0.0
         self.reset_admission()
 
     def reset_admission(self) -> None:
@@ -51,13 +54,24 @@ class BindingController(nn.Module):
         hard = torch.zeros_like(logits).scatter_(-1, logits.argmax(-1, keepdim=True), 1)
         score = self.admission(torch.cat((previous, features), dim=-1))
         commit = (score > 0).to(score.dtype)
-        if torch.is_grad_enabled():
+        if self.training and self.relaxation > 0:
+            # Start with a 5% continuous write. This lets credit traverse
+            # filler while the controller is still learning the task.
+            soft = (4 * logits).softmax(dim=-1)
+            surrogate = (4 * score).sigmoid()
+            relaxed = soft * surrogate
+            hard_address = hard * commit
+            address = relaxed + (1 - self.relaxation) * (hard_address - relaxed).detach()
+        elif torch.is_grad_enabled():
             soft = (4 * logits).softmax(dim=-1)
             surrogate = (4 * score).sigmoid()
             hard = hard + (soft - soft.detach())
             commit = commit + (surrogate - surrogate.detach())
+            address = hard * commit
+        else:
+            address = hard * commit
         # A zero predecessor denotes an empty cache (including leading padding).
-        address = hard * commit * previous.ne(0).any(dim=-1, keepdim=True)
+        address = address * previous.ne(0).any(dim=-1, keepdim=True)
         query = (4 * self.address(features)).softmax(dim=-1) * self.read_gate(features).sigmoid()
         if disabled:
             address = address * 0
