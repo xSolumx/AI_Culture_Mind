@@ -91,8 +91,9 @@ def compile_model(model):
 def lookup(names, keys, values):
     """Exact dynamic lookup over delimited, variable-width names and learned IDs.
 
-    Names are left padded with -1. Use right aligned fixed-size records with
-    a reserved delimiter right before the name. 255 never occurs in payloads.
+    Names are left padded with -1. Every record has one delimiter, one width,
+    four name bytes, one address and (except for the query) one payload byte.
+    255 occurs only at record starts. No partial key can be accepted.
     """
     if names.ndim != 3 or names.size(-1) != 4 or names.shape[:2] != keys.shape:
         raise ValueError("expected [batch, writes + query, 4] names and one key each")
@@ -110,18 +111,14 @@ def lookup(names, keys, values):
         or (keys >= 255).any()
     ):
         raise ValueError("invalid name or reserved byte")
-    # Padding is outside the framed key. The delimiter prevents suffix aliases.
-    prefix = torch.nn.functional.pad(names.clamp_min(0), (1, 0))
     widths = mask.long().sum(-1, keepdim=True)
-    prefix.scatter_(-1, 4 - widths, 255)
-    key = torch.cat([prefix, keys[..., None]], -1)
+    key = torch.cat(
+        [torch.full_like(widths, 255), widths, names.clamp_min(0), keys[..., None]], -1
+    )
     records = torch.cat([key[:, :-1], values[..., None]], -1).flatten(1)
     # Decode once with the original bounded-history suffix matcher.
     stream = torch.cat([records, key[:, -1]], -1)
     if stream.size(1) > 4096:
         raise ValueError("stream exceeds the history budget")
-    match, _ = discover(stream[:, -1:], KeyState(stream[:, :-1].byte()), order=6)
-    # For short names the match may extend into the left padding.
-    return torch.where(
-        match.length[:, -1] >= widths[:, -1, 0] + 2, match.value[:, -1], -1
-    )
+    match, _ = discover(stream[:, -1:], KeyState(stream[:, :-1].byte()), order=7)
+    return torch.where(match.length[:, -1] == 7, match.value[:, -1], -1)

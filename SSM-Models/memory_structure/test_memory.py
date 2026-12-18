@@ -128,3 +128,49 @@ def test_saved_graphs_match_independent_oracle():
             torch.tensor(names), torch.tensor(p.keys(words)), torch.tensor(values)
         )
         np.testing.assert_array_equal(pred.numpy(), expected)
+
+
+def test_byte_7_prefix_collision_and_zero_padding():
+    # D4 seed 3527. [7] + address 7 used to match the start of [7,7].
+    names = torch.tensor([[[-1, -1, 7, 7], [-1, -1, -1, 7]]])
+    assert lookup(names, torch.tensor([[5, 7]]), torch.tensor([[11]])).item() == -1
+    names[0, 0, 2] = 0
+    assert lookup(names, torch.tensor([[7, 7]]), torch.tensor([[11]])).item() == -1
+    assert (
+        lookup(
+            names[:, 1:], torch.tensor([[7]]), torch.empty((1, 0), dtype=torch.long)
+        ).item()
+        == -1
+    )
+
+
+def test_every_binary_name_and_address_pair():
+    small = [
+        [-1] * (4 - w) + list(v)
+        for w in range(1, 5)
+        for v in itertools.product(range(2), repeat=w)
+    ]
+    frame = [(x, k) for x in small for k in range(2)]
+    queries = list(itertools.product(frame, repeat=2))
+    names = torch.tensor([[a[0], b[0]] for a, b in queries])
+    keys = torch.tensor([[a[1], b[1]] for a, b in queries])
+    expected = torch.tensor([int(a == b) - 1 for a, b in queries])
+    assert torch.equal(
+        lookup(names, keys, torch.zeros(len(queries), 1, dtype=torch.long)), expected
+    )
+
+
+def test_order_loss_and_replay():
+    from .order import objective
+    from .replay import replay
+
+    v = torch.tensor([[1, 2], [1, 2]])
+    logits = torch.full((2, 2), 20.0)
+    y = torch.tensor([1, 2])
+    assert objective(logits, torch.tensor([-20.0, 20.0]), v, y) < 1e-6
+    assert objective(logits, torch.tensor([20.0, -20.0]), v, y) > 10
+    candidate = {"transitions": [[1, 0], [0, 1]]}
+    data = (torch.tensor([[[0], [1], [0]]]), v[:1], y[:1])
+    assert replay([candidate], data)[0] == 0
+    assert replay([candidate, candidate], data)[0] is None
+    assert replay([candidate], (*data[:2], y[1:]))[0] is None

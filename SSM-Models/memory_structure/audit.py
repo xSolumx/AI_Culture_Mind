@@ -16,6 +16,13 @@ from .world import endpoints, law
 
 LENGTHS = (7, 16, 63, 256, 1024, 4096, 16384)
 
+# The original training artifact predates the length-delimited lookup fix.
+# Permit this one source migration and verify the regenerated tables below.
+LOOKUP_MIGRATION = (
+    "234ed055aa31ae17d5e9cd52fc7d69e8b0f95076143c27ed8c36e6b47b008172",
+    "97fc4435b27309f374c8e6f4c061fcda9dac95b2205ee5c6ad21029f6009c0e7",
+)
+
 
 def mapping(candidate, truth):
     """Bijection fixing the origin and preserving every labeled edge, or None."""
@@ -41,7 +48,8 @@ def inspect(row, device):
     with torch.no_grad():
         for name, param in model.named_parameters():
             param.copy_(torch.tensor(row["weights"][name]))
-    if export(model) != {key: row[key] for key in export(model)}:
+    regenerated = export(model)
+    if regenerated != {key: row[key] for key in regenerated}:
         raise ValueError("weights do not reproduce saved comparisons")
     return model
 
@@ -201,6 +209,7 @@ def run(source, output):
     if (
         any(
             env["sources"][k] != v
+            and not (k == "compiler.py" and (v, env["sources"][k]) == LOOKUP_MIGRATION)
             for k, v in artifact["environment"]["sources"].items()
         )
         or env["protocol"] != artifact["environment"]["protocol"]
