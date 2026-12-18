@@ -113,6 +113,7 @@ class ExceptionalDeltaConfig:
     protected_slots: int = 0
     disable_bindings: bool = False
     local_delta: bool = False
+    local_read_width: int = 64
 
     @property
     def has_local_read(self) -> bool:
@@ -139,6 +140,8 @@ class ExceptionalDeltaConfig:
             raise ValueError("disable_bindings requires protected slots")
         if self.local_delta and self.protected_slots:
             raise ValueError("local Delta assigns every row to the working state")
+        if self.local_read_width < 1:
+            raise ValueError("local read width must be positive")
         if self.has_local_read and (
             self.update_rank != (1 if self.local_delta else 2)
             or self.action_geometry != "canonical_product"
@@ -392,7 +395,7 @@ class ExceptionalDeltaBlock(nn.Module):
             if config.protected_slots:
                 self.binding = BindingController(config.d_model, config.protected_slots, v)
             # Give the local convolution its own route around the 27D memory read.
-            local_width = 64 if config.local_delta else 2 * v
+            local_width = config.local_read_width if config.local_delta else 2 * v
             self.local_read = nn.Sequential(
                 nn.Linear(config.d_model, local_width, bias=False),
                 nn.RMSNorm(local_width),
