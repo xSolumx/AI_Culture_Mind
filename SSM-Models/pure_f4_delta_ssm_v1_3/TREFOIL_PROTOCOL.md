@@ -23,3 +23,13 @@ for historical context. Never present a larger training budget as a matched
 win over the prior model. Report prefill and cached single-byte inference
 separately. Verify graph replay against a full causal forward pass. Use the
 same device, precision, prefix, batch size and warmup for both sides.
+
+## Follow-up before test
+
+The predictive arm reached 2.0536 validation bits per byte. Its second
+exit reached 2.0619. Train two alternatives at the same token budget and
+seed. Independent uses three separate narrower blocks with the same loss.
+Duet uses two separate blocks with 10% and 90% exit weights. Both retain
+the future losses. Adjust hidden sizes to keep inference weights close to
+the shared model. Width, compute and exit weighting confound conclusions
+about sharing alone. Keep the original screen visible.

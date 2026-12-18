@@ -19,13 +19,17 @@ from .lean_quality import environment, revision, write_json
 from .model import parameter_count
 from .trefoil import Config, OfficialSISO, Trefoil, objective
 
-ARMS = ("single", "trefoil", "future", "mamba3")
+ARMS = ("single", "trefoil", "future", "mamba3", "independent", "duet")
 BATCH, LENGTH = 8, 256
 
 
 def make(arm):
     if arm == "mamba3":
         return OfficialSISO()
+    if arm == "independent":
+        return Trefoil(Config(width=144, hidden=416, independent=True, predictive=True))
+    if arm == "duet":
+        return Trefoil(Config(width=192, hidden=392, passes=2, independent=True, predictive=True))
     if arm not in ARMS:
         raise ValueError(arm)
     return Trefoil(Config(passes=1 if arm == "single" else 3, predictive=arm == "future"))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass
 
 import torch
@@ -18,11 +19,12 @@ class Config:
     window: int = 128
     passes: int = 3
     predictive: bool = False
+    independent: bool = False
 
     def __post_init__(self):
         if (min(self.heads, self.kv_heads, self.width, self.window, self.hidden) < 1
                 or self.width % (self.heads * 2) or self.heads % self.kv_heads
-                or self.passes not in (1, 3)):
+                or self.passes not in (1, 2, 3)):
             raise ValueError("invalid head geometry, window or pass count")
 
 
@@ -48,11 +50,19 @@ class Trefoil(nn.Module):
         self.head = nn.Linear(d, 256, bias=False)
         if cfg.predictive:
             self.future = nn.Linear(d, d, bias=False)
+        self.extra = nn.ModuleList()
+        if cfg.independent:
+            for _ in range(cfg.passes - 1):
+                block = nn.Module()
+                for name in ("attn_norm", "qkv", "proj", "ff_norm", "up", "down"):
+                    setattr(block, name, deepcopy(getattr(self, name)))
+                self.extra.append(block)
         self.register_buffer("frequency", 1000.0 ** (-torch.arange(0, self.dh, 2).float() / self.dh))
         self.apply(self._init)
         with torch.no_grad():
-            self.proj.weight.mul_(0.5)
-            self.down.weight.mul_(0.5)
+            for block in (self, *self.extra):
+                block.proj.weight.mul_(0.5)
+                block.down.weight.mul_(0.5)
 
     @staticmethod
     def _init(m):
@@ -71,15 +81,17 @@ class Trefoil(nn.Module):
 
     def _project(self, x, i, rotation):
         b, t, d = x.shape
-        norm = self.attn_norm(x) * (1 + self.phase[i, 0])
-        q, k, v = self.qkv(norm).split((d, self.kv, self.kv), -1)
+        block = self.extra[i-1] if i and self.cfg.independent else self
+        norm = block.attn_norm(x) * (1 + self.phase[i, 0])
+        q, k, v = block.qkv(norm).split((d, self.kv, self.kv), -1)
         q, k, v = [u.view(b, t, -1, self.dh).transpose(1, 2) for u in (q, k, v)]
         return self._turn(q, rotation), self._turn(k, rotation), v
 
     def _finish(self, x, attention, i):
-        x = x + self.proj(attention.transpose(1, 2).reshape_as(x))
-        a, b = self.up(self.ff_norm(x) * (1 + self.phase[i, 1])).chunk(2, -1)
-        return x + self.down(a * F.silu(b))
+        block = self.extra[i-1] if i and self.cfg.independent else self
+        x = x + block.proj(attention.transpose(1, 2).reshape_as(x))
+        a, b = block.up(block.ff_norm(x) * (1 + self.phase[i, 1])).chunk(2, -1)
+        return x + block.down(a * F.silu(b))
 
     def _input(self, token, previous):
         x = self.embedding(token)
@@ -148,7 +160,8 @@ def objective(result, targets, model):
     losses = [F.cross_entropy(out.flatten(0, 1), targets.flatten()) for out in result["exits"]]
     if len(losses) == 1:
         return losses[0]
-    loss = sum(a*b for a, b in zip(losses, (0.20, 0.25, 0.55), strict=True))
+    weights = (0.10, 0.90) if len(losses) == 2 else (0.20, 0.25, 0.55)
+    loss = sum(a*b for a, b in zip(losses, weights, strict=True))
     if "future" in result:
         z = result["future"][:, :-1]
         latent = result["latent"][:, 1:]
