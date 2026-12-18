@@ -25,6 +25,7 @@ from .data import (
     tiny_shakespeare_bytes,
 )
 from .model import ExceptionalDeltaConfig, ExceptionalDeltaLM, parameter_count
+from .copy_memory import CopyDeltaLM
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,7 @@ VARIANTS = {
         "action_geometry": "canonical_product",
         "action_event_stride": 1,
     },
+    "copy_delta": {"baseline": "copy_delta"},
     "local_delta": {
         "action_geometry": "canonical_product", "primitive_transport_enabled": False,
         "local_delta": True,
@@ -167,6 +169,8 @@ def _build_model(name: str, config: TrainingConfig) -> torch.nn.Module:
         variant["protected_slots"] = config.memory_width // 2
     d_model = int(variant.pop("d_model_override", config.d_model))
     baseline = variant.pop("baseline", None)
+    if baseline == "copy_delta":
+        return CopyDeltaLM(_build_model("local_delta", config))
     if baseline == "mamba2_official":
         from pure_spin_ssm_v1_2.mamba2_baseline import OfficialMamba2LM
 
@@ -279,14 +283,15 @@ def _run_one(
 ) -> dict[str, object]:
     _seed_all(config.seed)
     base_model = _build_model(name, config).to(device)
-    if isinstance(base_model, ExceptionalDeltaLM) and name != "identity_safe":
+    backbone = base_model.backbone if isinstance(base_model, CopyDeltaLM) else base_model
+    if isinstance(backbone, ExceptionalDeltaLM) and name != "identity_safe":
         _seed_all(config.seed)
         reference = _build_model(
-            "identity_safe", replace(config, d_model=base_model.config.d_model)
+            "identity_safe", replace(config, d_model=backbone.config.d_model)
         )
         if not isinstance(reference, ExceptionalDeltaLM):
             raise AssertionError("identity reference must be ExceptionalDeltaLM")
-        _copy_shared_exceptional_initialization(base_model, reference.to(device))
+        _copy_shared_exceptional_initialization(backbone, reference.to(device))
         del reference
     initial_parameters = _parameter_sha256(base_model)
     if execution == "reduce-overhead" and name != "identity_safe":
@@ -357,6 +362,8 @@ def _run_one(
     maximum_gradient_norm = 0.0
     target_digest = hashlib.sha256()
     for step in range(1, config.steps + 1):
+        if isinstance(base_model, CopyDeltaLM):
+            base_model.copy_head.relaxation = min(1.0, max(0.0, (0.8 - step / config.steps) / 0.3))
         if mark_compile_step:
             torch.compiler.cudagraph_mark_step_begin()
         inputs, targets = random_batch(

@@ -47,7 +47,7 @@ def examples(batch: int, length: int, rng: torch.Generator):
 
 
 @torch.inference_mode()
-def evaluate(model, seed: int, length: int):
+def evaluate(model, seed: int, length: int, *, copy_only: bool = False):
     model.eval()
     rng = torch.Generator().manual_seed(seed + 100_000 + length)
     correct = torch.zeros(2, 2, device="cuda", dtype=torch.long)
@@ -61,7 +61,10 @@ def evaluate(model, seed: int, length: int):
         states = model(x[:, :-32])["states"]
         states = model(x[:, -32:-1], states)["states"]
         wiped = []
-        for state in states:
+        for index, state in enumerate(states):
+            if copy_only and index != len(states) - 1:
+                wiped.append(state)
+                continue
             memory = state.memory.clone()
             memory[:, -model.config.protected_slots:] = 0
             wiped.append(replace(state, memory=memory))

@@ -87,8 +87,10 @@ class ByteCopyHead(nn.Module):
         hard_gate = (score >= 0.5).to(score.dtype)
         if self.training:
             smooth_gate = score + (smooth_gate - score).detach()
-            hard_gate = smooth_gate + (1 - self.relaxation) * (hard_gate - smooth_gate).detach()
-            hard = soft + (1 - self.relaxation) * (hard - soft).detach()
+            hard_gate = torch.lerp(hard_gate, smooth_gate.detach(), self.relaxation) + (
+                smooth_gate - smooth_gate.detach()
+            )
+            hard = torch.lerp(hard, soft.detach(), self.relaxation) + (soft - soft.detach())
         weights = hard[:, :-1] * hard_gate
         if states is None:
             weights = torch.cat((torch.zeros_like(weights[:, :1]), weights[:, 1:]), dim=1)
@@ -99,3 +101,28 @@ class ByteCopyHead(nn.Module):
         read = (memory * soft[:, 1:, :, None]).sum(dim=-2)
         result = CopyState(memory[:, -1].clone(), tokens[:, -1:].clone())
         return {"logits": 16 * F.linear(read, codes), "states": [result]}
+
+
+class CopyDeltaLM(nn.Module):
+    """Combine local Delta and a single shared byte-copy head at the logits."""
+
+    def __init__(self, backbone: nn.Module):
+        super().__init__()
+        self.backbone = backbone
+        self.config = CopyConfig(vocab_size=backbone.config.vocab_size)
+        self.copy_head = ByteCopyHead(self.config)
+        self.strength = nn.Embedding(self.config.vocab_size, 1)
+        nn.init.constant_(self.strength.weight, -1.4)
+
+    @property
+    def cache_scalars(self) -> int:
+        # Includes one int64 previous ID. Count bytes separately for reporting.
+        return self.backbone.cache_scalars + self.config.protected_slots * self.config.value_dim + 1
+
+    def forward(self, tokens: torch.Tensor, states=None):
+        if states is not None and len(states) != len(self.backbone.blocks) + 1:
+            raise ValueError("expected backbone state and a final copy state")
+        local = self.backbone(tokens, None if states is None else states[:-1])
+        copy = self.copy_head(tokens, None if states is None else states[-1:])
+        logits = local["logits"] + self.strength(tokens).sigmoid() * copy["logits"]
+        return {"logits": logits, "states": local["states"] + copy["states"]}
