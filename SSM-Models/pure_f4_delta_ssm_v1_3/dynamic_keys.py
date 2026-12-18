@@ -23,6 +23,26 @@ class Match:
     alternatives: torch.Tensor | None = None
 
 
+def _decode(seq, window, order, alternatives):
+    """Single successor query in O(window * order) work without a sort."""
+    size = seq.shape[1]
+    # Compare windows ending at each earlier position, newest byte first.
+    past = F.pad(seq[:, :-1], (order - 1, 0), value=-1).unfold(1, order, 1)
+    current = F.pad(seq[:, -order:], (max(order - size, 0), 0), value=-2)
+    equal = (past == current[:, None]).flip(-1).long().cumprod(-1)
+    equal = equal[:, -window:]
+    pos = torch.arange(size - equal.shape[1], size, device=seq.device)
+    last = (equal * pos[None, :, None]).amax(1)
+    freq = equal.sum(1).clamp_max(3)
+    values = seq.gather(1, last).masked_fill(last == 0, 0)
+    distances = torch.where(last > 0, size - last, 0)
+    length = (last > 0).sum(1, keepdim=True)
+    index = (length - 1).clamp_min(0)
+    options = torch.stack((values, distances, freq), -1)[:, None] if alternatives else None
+    return Match(values.gather(1, index), length, distances.gather(1, index),
+                 freq.gather(1, index).clamp_max(2), options)
+
+
 def discover(tokens: torch.Tensor, state: KeyState | None = None, *,
              window: int = 4096, order: int = 6, alternatives: bool = False) -> tuple[Match, KeyState]:
     """Most recent previous occurrence of the longest matching byte suffix.
@@ -42,7 +62,10 @@ def discover(tokens: torch.Tensor, state: KeyState | None = None, *,
         seq = torch.cat((state.history.long(), tokens), 1)
     else:
         seq = tokens
-    batch, size = seq.shape
+    cache = seq[:, -(window + order - 1):].to(torch.uint8).contiguous()
+    if tokens.shape[1] == 1 and seq.shape[1] > 1:
+        return _decode(seq, window, order, alternatives), KeyState(cache)
+    size = seq.shape[1]
     start = size - tokens.shape[1]
     pos = torch.arange(size, device=seq.device)
     indices = pos.expand(batch, -1)
@@ -78,7 +101,6 @@ def discover(tokens: torch.Tensor, state: KeyState | None = None, *,
                             hit.long() + repeated.long() + frequent.long()), -1))
     distance = torch.where(length > 0, indices[:, start:] - found, 0)
     value = seq.gather(1, (found + 1).clamp_max(size - 1)).masked_fill(length == 0, 0)
-    cache = seq[:, -(window + order - 1):].to(torch.uint8).contiguous()
     candidates = None
     if alternatives:
         records.extend([torch.zeros_like(records[0])] * (order - len(records)))

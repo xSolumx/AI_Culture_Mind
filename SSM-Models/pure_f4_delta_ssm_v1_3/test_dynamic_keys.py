@@ -3,6 +3,8 @@ import torch
 
 from .dynamic_keys import CopyPolicy, DynamicDeltaLM, KeyState, discover
 from .model import ExceptionalDeltaConfig, ExceptionalDeltaLM
+from .dynamic_eval import episodes
+from .dynamic_confirm import overlap, test_samples as disjoint_samples
 
 
 def oracle(row, t, window, order):
@@ -64,3 +66,53 @@ def test_compact_integration_streams_without_future_context():
         torch.testing.assert_close(full["logits"], torch.cat(logits, dim=1))
         with pytest.raises(ValueError):
             model(x, states[:-1])
+
+
+@pytest.mark.parametrize("window", [1, 4, 17, 4096])
+def test_decode_matches_all_six_candidate_orders(window):
+    torch.manual_seed(36)
+    x = torch.randint(4, (4, 60))
+    x[0, :] = 255
+    x[1, 8:15] = 0
+    full, _ = discover(x, window=window, alternatives=True)
+    cache = None
+    for index, token in enumerate(x.split(1, 1)):
+        result, cache = discover(token, cache, window=window, alternatives=True)
+        for name, expected in vars(full).items():
+            assert torch.equal(getattr(result, name), expected[:, index:index + 1])
+        for b, row in enumerate(x.tolist()):
+            for n in range(1, 7):
+                times = [p for p in range(max(index - window, n - 1), index)
+                         if row[p - n + 1:p + 1] == row[index - n + 1:index + 1]]
+                expected = [row[times[-1] + 1], index - times[-1], min(3, len(times))] if times else [0]*3
+                assert result.alternatives[b, 0, n - 1].tolist() == expected
+
+
+def test_dynamic_task_and_held_out_segments():
+    stream = torch.arange(1001)
+    samples = disjoint_samples(stream)
+    assert torch.equal(torch.cat([y.flatten() for _, y in samples]), stream[1:897])
+    for width in (1, 2):
+        for live in (2, 4, 8):
+            gen = torch.Generator().manual_seed(2903)
+            train = episodes(gen, 64, live, width, unseen=False)
+            x, y, changed = episodes(gen, 128, live, width, unseen=True)
+            assert not set(y.tolist()).intersection(train[1].tolist())
+            assert not set(x[:, -width:].flatten().tolist()).intersection(
+                train[0][:, -width:].flatten().tolist())
+            assert changed.sum() == len(x) // 2
+            match = discover(x, alternatives=True)[0]
+            assert torch.equal(match.alternatives[:, -1, width - 1, 0], y)
+    x, y, _ = overlap(2903, 3, 64, batch=4)
+    assert torch.equal(discover(x, alternatives=True)[0].alternatives[:, -1, 2, 0], y)
+
+
+def test_length_selection_probability_and_gradients():
+    cfg = ExceptionalDeltaConfig(d_model=16, num_layers=1)
+    model = DynamicDeltaLM(ExceptionalDeltaLM(cfg), select_length=True)
+    x = torch.randint(3, (2, 15))
+    result = model(x)
+    lp = result["logits"]
+    torch.testing.assert_close(lp.logsumexp(-1), torch.zeros_like(lp[..., 0]))
+    lp.square().mean().backward()
+    assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in model.policy.parameters())
