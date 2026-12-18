@@ -26,6 +26,8 @@ def run(source, output):
     rows = []
     words = vocabulary(4, 4)
     for row in saved["rows"]:
+        if "training" in row and "view" not in row:
+            row = {**row, "view": "spin"}
         model = inspect(row, "cuda")
         truth = law(row["world"], row["seed"])
         state = endpoints(truth, words.numpy())
@@ -46,6 +48,7 @@ def run(source, output):
             reverse_preserves = mapping(table[symbols].T, truth) is not None
         rows.append(
             {
+                **({"training": row["training"]} if "training" in row else {}),
                 "world": row["world"],
                 "view": row["view"],
                 "seed": row["seed"],
@@ -66,8 +69,8 @@ def run(source, output):
             indent=2,
         )
         f.write("\n")
-    for view in ("spin", "vector"):
-        subset = [r for r in rows if r["view"] == view]
+    for view in sorted({r.get("training", r["view"]) for r in rows}):
+        subset = [r for r in rows if r.get("training", r["view"]) == view]
         for key in ("similarity", "overlap"):
             print(
                 view,

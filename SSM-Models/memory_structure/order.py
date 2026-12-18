@@ -51,9 +51,9 @@ def objective(logits, decision, v, y, *, hide_missing=False):
     return losses.mean()
 
 
-def learn(data, seed, *, hide_missing=False):
+def learn(data, seed, *, hide_missing=False, view="spin"):
     torch.manual_seed(seed)
-    model = AddressModel(4, "spin").cuda()
+    model = AddressModel(4, view).cuda()
     choice = torch.nn.Parameter(torch.zeros(2, device="cuda"))
     opt = torch.optim.AdamW([*model.parameters(), choice], lr=0.045, weight_decay=0)
     trace = []

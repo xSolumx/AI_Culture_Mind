@@ -31,7 +31,7 @@ def balanced(truth, seed, newest):
     return [tuple(x[idx] for x in all_data) for idx in (mixed, present)]
 
 
-def run(output, balance=False):
+def run(output, balance=False, view="spin"):
     result = {
         "environment": environment(),
         "plan": digest(
@@ -53,10 +53,11 @@ def run(output, balance=False):
             for hide in (False, True):
                 data = both[int(hide)]
                 model, choice, history = learn(
-                    data, seed + 2, hide_missing=hide and not balance
+                    data, seed + 2, hide_missing=hide and not balance, view=view
                 )
                 row = dict(
                     world=world,
+                    view=view,
                     seed=seed,
                     hidden=hide and not balance,
                     training=("present" if hide else "mixed")
@@ -105,5 +106,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--balance", action="store_true")
+    parser.add_argument("--view", choices=["spin", "vector"], default="spin")
     args = parser.parse_args()
-    run(args.output, args.balance)
+    run(args.output, args.balance, args.view)

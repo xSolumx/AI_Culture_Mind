@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<link rel="icon" href="data:,">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory walker · Culture Mind</title>
+<style>
+*{box-sizing:border-box}body{background:#f5f4ef;color:#182d32;font:16px/1.5 system-ui;margin:0}main{max-width:1120px;margin:auto;padding:36px 24px}header,section,article{border-radius:18px;padding:24px}header{background:#13353a;color:white;padding:32px}h1{font:normal 44px/1 Georgia;margin:10px 0}h2{font-size:19px;margin:0 0 12px}p{margin:6px 0 12px}small{color:#566e73}header small{color:#9ce7ce;letter-spacing:.12em}#route{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:24px 0 8px}#route span{padding:8px 16px;border-radius:18px;border:1px solid #74949b}#route span:last-child{background:#c4f9da;color:#12383b;font-weight:700}#result{font-weight:700;color:#c4f9da;margin:15px 0 0}section,article{background:white;border:1px solid #d7ddda}section{margin-top:18px}aside{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}button,input,select{padding:8px;border-radius:7px;border:1px solid #c5d3cd;font:inherit;min-width:0;width:100%;color:inherit;background:white}input{font-family:monospace}button{color:#fff;background:#136957;width:auto;cursor:pointer;font-size:14px;padding:10px 16px;border:0}button:hover{background:#17504b}table{width:100%;border-collapse:collapse;text-align:center}th,td{padding:5px;border-bottom:1px solid #e4e9e6}th{font-size:13px;color:#456362}tr.active{background:#dcf5e9}td:first-child{text-align:left}details{margin:18px 0}summary{cursor:pointer;font-weight:bold}code{color:#116955}#trace{padding-left:24px}#trace li{margin-bottom:12px}footer{margin:20px 4px;color:#566e73;font-size:14px}#diagram{max-width:480px;margin-top:12px}input:invalid{outline:2px solid #b86b38}@media(max-width:820px){aside{grid-template-columns:1fr}main{padding:12px}section,article,header{padding:15px}h1{font-size:35px}td,th{padding:4px 2px}body{font-size:14px}}
+</style>
+<main>
+<header><small>CULTURE MIND &nbsp; / &nbsp; MEMORY EXPERIMENT</small>
+<h1>Follow a learned address</h1>
+<p>Start at Harbor. Change a query or a link and watch the route update.</p>
+<div role="status" aria-live="polite"><div id="route"></div><div id="result"></div></div></header>
+<aside>
+<article><h2>Three instructions</h2>
+<p>Symbol 0 selects the oldest match. Symbol 1 selects the newest. The model learned both meanings.</p>
+<table><thead><tr><th>Step</th><th>Symbol</th><th>Word</th><th>Address</th></tr></thead><tbody id="questions"></tbody></table>
+<h2 style="margin-top:24px">What happened</h2><ol id="trace"></ol>
+<button id="flip">Flip the first symbol</button> <button id="reset">Reset</button>
+</article>
+<article><h2>Map of stored links</h2>
+<p>Oldest at the top. Highlighted rows were used. Words may differ and still reach the same address.</p>
+<table><thead><tr><th>From</th><th>Word</th><th>ID</th><th>To</th></tr></thead><tbody id="links"></tbody></table>
+<small>Try swapping the last two digits of 2121. The address changes from 5 to 0.</small></article>
+</aside>
+<section><h2>Inspect a word</h2>
+<label>Enter any sequence of 0, 1, 2 and 3
+<input id="inspect" maxlength="128" pattern="[0-3]+" required value="2121"></label>
+<p id="probe"></p>
+<details><summary>Show the learned transition table</summary>
+<p>Begin at state 0. Each digit chooses a column. The number there becomes the row for the next digit.</p>
+<table id="diagram"></table></details>
+</section>
+<footer>Local D4 model · seed 3547 · compiled from the saved Pure Spin checkpoint. This page uses its actual transition table and learned direction scores. The browser performs the lookup and traversal. The example map is hand-written. No network or training is required.</footer>
+</main>
+<script>
+const data={"logits":[-4.31466007232666,4.321343898773193],"map":{"start":"Harbor","values":{"Harbor":5,"Orchard":11,"Tower":23,"Library":42,"Mill":17},"links":[["Harbor","012","Orchard"],["Harbor","2121","Tower"],["Tower","2112","Orchard"],["Tower","021","Mill"],["Orchard","2112","Tower"],["Orchard","2121","Library"],["Tower","012","Mill"]],"queries":[[1,"1212"],[0,"021"],[1,"012"]]},"table":[[1,2,3,4],[5,6,2,0],[3,0,1,6],[7,4,0,2],[0,3,7,5],[4,7,6,1],[2,1,5,7],[6,5,4,3]]};
+const byId=id=>document.getElementById(id);
+const el=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;return node};
+function state(word){
+  let s=0, path=[0];
+  if(!/^[0123]+$/.test(word))return [];
+  for(const c of word){s=data.table[s][Number(c)];path.push(s)}
+  return path;
+}
+function field(label,value,options){
+  const node=document.createElement(options?'select':'input');
+  if(options){for(const v of options)node.add(new Option(v,v))}
+  else{node.pattern='[0-3]+';node.required=true;node.maxLength=128;node.size=6}
+  node.value=value;node.setAttribute('aria-label',label);node.addEventListener('input',render);
+  return node;
+}
+function row(parent,items){
+  const tr=el('tr','');
+  for(const item of items){let td=el('td','');td.append(item);tr.append(td)}
+  byId(parent).append(tr);return tr;
+}
+const links=data.map.links.map(([from,w,to],i)=>{
+ const word=field('Link '+(i+1)+' word',w),dest=field('Link '+(i+1)+' target',to,Object.keys(data.map.values)),id=el('code','');
+ return {from,word,dest,id,tr:row('links',[from,word,id,dest])};
+});
+const questions=data.map.queries.map(([b,w],i)=>{
+ const bit=field('Step '+(i+1)+' symbol',b,[0,1]), word=field('Step '+(i+1)+' word',w),id=el('code','');
+ row('questions',[String(i+1),bit,word,id]);return {bit,word,id};
+});
+function render(){
+ let here=data.map.start;
+ const trace=byId('trace'),route=byId('route');trace.replaceChildren();route.replaceChildren(el('span',here));
+ for(const item of [...links,...questions])item.id.textContent=state(item.word.value).at(-1)??'–';
+ for(const link of links)link.tr.classList.remove('active');
+ if([...links,...questions].some(x=>!x.word.validity.valid)){byId('result').textContent='Enter a word using only digits 0 to 3.';return}
+ for(const q of questions){
+  const newest=data.logits[Number(q.bit.value)]>0;
+  const hits=links.filter(l=>l.from===here && l.id.textContent===q.id.textContent);
+  const hit=hits.at(newest?-1:0);
+  const desc=here+' · address '+q.id.textContent;
+  if(!hit){trace.append(el('li',desc+' has no matching link.'));here=null;break}
+  hit.tr.classList.add('active');here=hit.dest.value;
+  trace.append(el('li',desc+' · '+(newest?'newest':'oldest')+' match '+hit.word.value+' leads to '+here+'.'));
+  route.append(' → ',el('span',here));
+ }
+ byId('result').textContent=here?'Retrieved value  '+data.map.values[here]:'No value found';
+ const path=state(byId('inspect').value);
+ byId('probe').textContent=path.length?'States   '+path.join(' → ')+'    ·    Address '+path.at(-1):'Use digits 0 to 3.';
+}
+byId('flip').onclick=()=>{questions[0].bit.value=1-Number(questions[0].bit.value);render()};
+byId('reset').onclick=()=>location.reload();
+byId('inspect').oninput=render;
+row('diagram',['State','0','1','2','3']);
+data.table.forEach((r,i)=>row('diagram',[String(i),...r.map(String)]));render();
+</script>
+</html>

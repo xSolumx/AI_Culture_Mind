@@ -200,3 +200,105 @@ def test_demo_uses_no_raw_identity_shortcut():
     for second, want in [("2121", 42), ("2112", 17)]:
         writes = [("A", "012", 17), ("A", second, 42), ("BA", "1212", 9)]
         assert read(program, writes, ("A", "1212"))[1] == want
+
+
+def test_walk_after_relabel_and_first_link_edit():
+    from .path_audit import compiled_edges, walk
+    from .paths import draw, trace
+
+    saved = json.loads((HERE / "artifacts" / "order_sm75.json").read_text())
+    for row in saved["rows"]:
+        truth = law(row["world"], row["seed"])
+        visible, pool = draw(np.random.default_rng(71), truth, 6, 7, 12, 24, long=True)
+        links, _, _, dest, start, _ = visible
+        ids = endpoints(truth, pool)
+        for group in range(len(truth)):
+            assert (ids[links] == group).any(-1).all()
+        t = np.asarray(row["options"][row["winner"]]["transitions"])
+        policy = (np.array(row["decision_logits"]) > 0).astype(int)
+        for i in range(2):
+            edges, keys = compiled_edges(visible, pool, t)
+            path = walk(visible, edges, keys, policy)
+            want, slots, _ = trace(visible, pool, truth, row["newest_symbol"])
+            np.testing.assert_array_equal(path, want)
+            if i == 0:
+                first = path[:, 0].copy()
+                dest[np.arange(len(start)), start, slots[:, 0]] = (first + 1) % 7
+            else:
+                assert np.all(path[:, 0] != first)
+
+
+def test_no_gradient_on_masked_answers():
+    from .order import objective
+    from .paths import transition_probabilities
+
+    x = torch.zeros(2, 3, requires_grad=True)
+    loss = objective(
+        x,
+        torch.zeros(2),
+        torch.tensor([[0, 1, 2], [0, 1, 2]]),
+        torch.tensor([-1, 1]),
+        hide_missing=True,
+    )
+    loss.backward()
+    assert x.grad[0].eq(0).all() and x.grad[1].abs().sum() > 0
+    p = transition_probabilities(x.detach()[None, :, None, :], torch.zeros(1, 2))
+    assert torch.allclose(p.sum(-1), torch.full((1, 2, 1), 0.875))
+
+
+def test_only_final_value_enters_walker_loss():
+    from .paths import draw, loss, trace
+
+    torch.manual_seed(79)
+    model = AddressModel(4, "spin")
+    choice = torch.zeros(2, requires_grad=True)
+    truth = law("d4", 79)
+    visible, pool = draw(np.random.default_rng(81), truth, 24, 6, 10, 3)
+    y = trace(visible, pool, truth, 1)[-1]
+    batch = tuple(torch.from_numpy(x) for x in (*visible, y))
+    nll = loss(model, choice, torch.from_numpy(pool), batch)
+    nll.backward()
+    assert torch.isfinite(nll) and nll > 0
+    assert choice.grad.abs().sum() > 0 and model.angles.grad.abs().sum() > 0
+
+
+def test_editable_map_both_paths_and_missing_link():
+    from .walk_demo import walk
+
+    graph = json.loads((HERE / "example_map.json").read_text())
+    assert walk(graph)[0::2] == (["Harbor", "Tower", "Orchard", "Library"], 42)
+    graph["queries"][0][0] = 0
+    assert walk(graph)[0::2] == (["Harbor", "Orchard", "Tower", "Mill"], 17)
+    graph["links"] = []
+    assert walk(graph)[0::2] == (["Harbor", None], None)
+
+
+def test_exported_demo_uses_saved_model():
+    from .walk_demo import learned
+
+    table, logits = learned()
+    source = (HERE / "walker.html").read_text(encoding="utf-8")
+    embedded = json.loads(source.split("const data=", 1)[1].split(";", 1)[0])
+    assert embedded == {
+        "map": json.loads((HERE / "example_map.json").read_text()),
+        "table": table,
+        "logits": logits,
+    }
+
+
+def test_artifact_integrity_and_paired_outcomes():
+    art = HERE / "artifacts"
+    assert (art / "SHA256SUMS").read_text().splitlines() == [
+        f"{digest(p)}  {p.name}" for p in sorted(art.glob("*.json"))
+    ]
+    for name, passes in (("balance", 0), ("balance_vector", 8)):
+        rows = json.loads((art / f"{name}_sm75.json").read_text())["rows"]
+        assert len(rows) == 18
+        for training, expected, missing in (
+            ("mixed", 9, 51200),
+            ("present", passes, 0),
+        ):
+            group = [r for r in rows if r["training"] == training]
+            assert len({(r["world"], r["seed"]) for r in group}) == 9
+            assert all(r["missing"] == missing for r in group)
+            assert sum(r["passed"] for r in group) == expected
