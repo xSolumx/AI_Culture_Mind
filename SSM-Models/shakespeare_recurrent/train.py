@@ -1,20 +1,20 @@
 """Train on the identical Shakespeare targets and validate. No test access."""
 
 import argparse
+import hashlib
 import json
 import math
 import time
 from pathlib import Path
 
 import torch
-from torch.nn import functional as F
 from pure_f4_delta_ssm_v1_3.benchmark_train import _file_sha256, _seed_all
 from pure_f4_delta_ssm_v1_3.data import tiny_shakespeare_bytes
 from pure_f4_delta_ssm_v1_3.lean_quality import environment, write_json
 from pure_f4_delta_ssm_v1_3.trefoil_train import restore, score
-from .model import RecurrentLM
+from torch.nn import functional as F
 
-import hashlib
+from .model import RecurrentLM
 
 HERE = Path(__file__).parent
 SEEDS = (3109, 3119, 3137)
@@ -69,7 +69,7 @@ def train(base, output, seed, *, direct, attention, dropout, lr, steps):
         None if direct else restore(folder, "independent", seed).requires_grad_(False)
     )
     _seed_all(seed)
-    config = dict(dropout=dropout, attention=attention)
+    config = {"dropout": dropout, "attention": attention}
     model = RecurrentLM(**config).cuda()
     opt = torch.optim.AdamW(
         model.parameters(), lr=lr, betas=(0.9, 0.99), weight_decay=0.01, fused=True
@@ -103,37 +103,37 @@ def train(base, output, seed, *, direct, attention, dropout, lr, steps):
             model.train()
             if metric["target_sha256"] != ref["validation"]["target_sha256"]:
                 raise ValueError("unpaired validation")
-            tick = dict(
-                step=step,
-                training_bpb=float(hard.detach()) / math.log(2),
-                validation_bpb=metric["bpb"][0],
-                seconds=time.perf_counter() - start,
-            )
+            tick = {
+                "step": step,
+                "training_bpb": float(hard.detach()) / math.log(2),
+                "validation_bpb": metric["bpb"][0],
+                "seconds": time.perf_counter() - start,
+            }
             print(tick, flush=True)
             curve.append(tick)
     if sources() != source:
         raise RuntimeError("source drift")
     with path.open("xb") as f:
         torch.save(model.state_dict(), f)
-    row = dict(
-        seed=seed,
-        steps=steps,
-        parameters=count,
-        tokens=steps * 2048,
-        environment=env,
-        config=config,
-        optimizer="AdamW",
-        lr=lr,
-        curve=curve,
-        validation=metric,
-        peak_bytes=torch.cuda.max_memory_allocated(),
-        sources=source,
-        training_target_sha256=sha,
-        train_sha256=train_sha,
-        validation_sha256=val_sha,
-        teacher_sha256=None if direct else teacher_hash,
-        checkpoint_sha256=_file_sha256(path),
-    )
+    row = {
+        "seed": seed,
+        "steps": steps,
+        "parameters": count,
+        "tokens": steps * 2048,
+        "environment": env,
+        "config": config,
+        "optimizer": "AdamW",
+        "lr": lr,
+        "curve": curve,
+        "validation": metric,
+        "peak_bytes": torch.cuda.max_memory_allocated(),
+        "sources": source,
+        "training_target_sha256": sha,
+        "train_sha256": train_sha,
+        "validation_sha256": val_sha,
+        "teacher_sha256": None if direct else teacher_hash,
+        "checkpoint_sha256": _file_sha256(path),
+    }
     write_json(path.with_suffix(".json"), row)
 
 
