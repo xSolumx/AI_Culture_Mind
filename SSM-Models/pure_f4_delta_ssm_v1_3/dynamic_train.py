@@ -34,11 +34,15 @@ def build(arm: str, seed: int):
     ))
 
 
-def train_one(seed, arm, train, validation, output):
+def train_one(seed, arm, train, validation, output, *, harmonic=False):
     _seed_all(seed)
     model = build(arm, seed).cuda()
     cfg = configuration(seed, MAMBA)
-    opt = torch.optim.AdamW(model.parameters(), lr=cfg.learning_rate, weight_decay=cfg.weight_decay)
+    if harmonic:
+        from hybrid_memory_v1_4.optimizers import HarmonicMuonAdamW
+        opt = HarmonicMuonAdamW(model, lr=cfg.learning_rate, weight_decay=cfg.weight_decay)
+    else:
+        opt = torch.optim.AdamW(model.parameters(), lr=cfg.learning_rate, weight_decay=cfg.weight_decay)
     rng = torch.Generator().manual_seed(seed)
     digest = hashlib.sha256()
     model.train()
@@ -55,7 +59,8 @@ def train_one(seed, arm, train, validation, output):
         digest.update(y.numpy().tobytes())
         factor = (step / 40 if step <= 40 else
                   0.55 + 0.45 * math.cos(math.pi * (step - 40) / (cfg.steps - 40)))
-        opt.param_groups[0]["lr"] = cfg.learning_rate * factor
+        for group in opt.param_groups:
+            group["lr"] = cfg.learning_rate * factor
         opt.zero_grad(set_to_none=True)
         logits = model(x.cuda())["logits"]
         loss = F.cross_entropy(logits.flatten(0, 1), y.cuda().flatten())
@@ -74,12 +79,12 @@ def train_one(seed, arm, train, validation, output):
     result = dict(seed=seed, arm=arm, parameters=parameter_count(model), validation_bpb=score,
                   train_sha256=digest.hexdigest(), seconds=seconds, peak_bytes=peak, losses=losses,
                   config=asdict(model.config) if arm == DEEP else asdict(cfg),
-                  checkpoint_sha256=_file_sha256(path))
+                  optimizer=type(opt).__name__, checkpoint_sha256=_file_sha256(path))
     print(seed, arm, score, seconds, flush=True)
     return result
 
 
-def run(output: Path):
+def run(output: Path, *, harmonic=False):
     start, env = revision(), environment()
     train, tr = tiny_shakespeare_bytes("train", offline=True)
     valid, va = tiny_shakespeare_bytes("validation", offline=True)
@@ -90,7 +95,7 @@ def run(output: Path):
         rows = {}
         for arm in ((DEEP, MAMBA) if i % 2 == 0 else (MAMBA, DEEP)):
             print("Training", seed, arm, flush=True)
-            rows[arm] = train_one(seed, arm, train, validation, output)
+            rows[arm] = train_one(seed, arm, train, validation, output, harmonic=harmonic)
             write_json(output / f"{arm}_{seed}.json", rows[arm])
         if rows[MAMBA]["train_sha256"] != rows[DEEP]["train_sha256"]:
             raise ValueError("training stream drift")
@@ -106,4 +111,6 @@ def run(output: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    run(parser.parse_args().output)
+    parser.add_argument("--harmonic", action="store_true")
+    args = parser.parse_args()
+    run(args.output, harmonic=args.harmonic)
