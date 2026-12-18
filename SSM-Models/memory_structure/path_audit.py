@@ -13,7 +13,7 @@ from .audit import inspect, mapping
 from .cohort import VIEWS, WORLDS, digest, environment
 from .compiler import lookup
 from .order import orient
-from .paths import FRESH, SEEDS, draw, trace
+from .paths import CURRICULUM, FRESH, SEEDS, draw, trace
 from .world import law
 
 
@@ -121,10 +121,12 @@ def measure(row, model, length, truth, newest):
     return cells
 
 
-def run(source, output):
+def run(source, output, early=False):
     artifact = json.loads(source.read_text())
     rows = artifact["rows"]
     seeds = FRESH if artifact.get("fresh") else SEEDS
+    if "curriculum_plan" in artifact:
+        seeds = CURRICULUM
     views = artifact.get("views", VIEWS)
     if [(r["world"], r["seed"], r["view"]) for r in rows] != [
         (name, seed, view) for name in WORLDS for seed in seeds for view in views
@@ -133,9 +135,12 @@ def run(source, output):
     result = {
         "environment": environment(),
         "source_sha256_lf": digest(source),
+        "early": early,
         "rows": [],
     }
     for row in rows:
+        if early:
+            row = {**row, **row["early"]}
         model = inspect(row, "cuda")
         world, seed = row["world"], row["seed"]
         truth = law(world, seed)
@@ -179,5 +184,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--early", action="store_true")
     args = parser.parse_args()
-    run(args.input, args.output)
+    run(args.input, args.output, args.early)

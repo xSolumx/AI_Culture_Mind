@@ -64,15 +64,16 @@ def trace(visible, pool, truth, newest):
     return np.stack(path, 1), np.stack(slots, 1), values[batch, here]
 
 
-def examples(truth, seed, newest):
+def examples(truth, seed, newest, *, curriculum=False):
     rng = np.random.default_rng(seed + 1)
     examples_by_length = []
-    for length in (2, 3):
-        visible, pool = draw(rng, truth, 300 * 128, 6, 10, length)
+    schedule = ((1, 300), (2, 150), (3, 150)) if curriculum else ((2, 300), (3, 300))
+    for length, batches in schedule:
+        visible, pool = draw(rng, truth, batches * 128, 6, 10, length)
         answer = trace(visible, pool, truth, newest)[-1]
         examples_by_length.append(
             tuple(
-                torch.as_tensor(a).reshape(300, 128, *a.shape[1:]).cuda()
+                torch.as_tensor(a).reshape(batches, 128, *a.shape[1:]).cuda()
                 for a in (*visible, answer)
             )
         )
@@ -111,8 +112,13 @@ def train(data, seed, view, *, conditional=False):
     opt = torch.optim.AdamW([*model.parameters(), choice], lr=0.035, weight_decay=0)
     words = vocabulary(4, 4)[1:].cuda()
     history = []
+    early = {}
     for i in range(600):
-        batch = tuple(t[i // 2] for t in data[i % 2])
+        if len(data) == 3:
+            level = 0 if i < 300 else (1 if i < 450 else 2)
+            batch = tuple(t[i - (0, 300, 450)[level]] for t in data[level])
+        else:
+            batch = tuple(t[i // 2] for t in data[i % 2])
         opt.param_groups[0]["lr"] = (
             0.001 + 0.034 * (1 + math.cos(math.pi * i / 600)) / 2
         )
@@ -120,20 +126,30 @@ def train(data, seed, view, *, conditional=False):
         objective = loss(model, choice, words, batch, conditional=conditional)
         objective.backward()
         opt.step()
+        if i == 299 and len(data) == 3:
+            early = {"early": {"decision": choice.tolist(), **export(model)}}
         if i in (0, 1, 98, 99, 298, 299, 598, 599):
             history.append([i + 1, objective.item(), choice.sigmoid().tolist()])
     if not all(torch.isfinite(p).all() for p in [*model.parameters(), choice]):
         raise FloatingPointError("nonfinite checkpoint")
-    return {"history": history, "decision": choice.tolist(), **export(model.eval())}
+    return {
+        "history": history,
+        "decision": choice.tolist(),
+        **export(model.eval()),
+        **early,
+    }
 
 
 FRESH = (3691, 3701, 3719)
+CURRICULUM = (3761, 3779, 3793)
 
 
-def run(output, conditional=False, fresh=False, views=VIEWS):
+def run(output, conditional=False, fresh=False, views=VIEWS, curriculum=False):
+    if curriculum and (not conditional or fresh):
+        raise ValueError("curriculum requires --conditional and uses separate seeds")
     if fresh and not conditional:
         raise ValueError("fresh seeds are reserved for conditional confirmation")
-    seeds = FRESH if fresh else SEEDS
+    seeds = CURRICULUM if curriculum else (FRESH if fresh else SEEDS)
     artifact = {
         "environment": environment(),
         "plan": digest(Path(__file__).with_name("PATH_PROTOCOL.md")),
@@ -146,9 +162,15 @@ def run(output, conditional=False, fresh=False, views=VIEWS):
         artifact["conditioning_plan"] = digest(
             Path(__file__).with_name("PATH_CONDITIONING.md")
         )
+    if curriculum:
+        artifact["curriculum_plan"] = digest(
+            Path(__file__).with_name("PATH_CURRICULUM.md")
+        )
     for wi, world in enumerate(WORLDS):
         for si, seed in enumerate(seeds):
-            data = examples(law(world, seed), seed, (wi + si) % 2)
+            data = examples(
+                law(world, seed), seed, (wi + si) % 2, curriculum=curriculum
+            )
             for view in views:
                 row = train(data, seed + 2, view, conditional=conditional)
                 print(
@@ -170,7 +192,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--conditional", action="store_true")
+    parser.add_argument("--curriculum", action="store_true")
     parser.add_argument("--fresh", action="store_true")
     parser.add_argument("--views", nargs="+", choices=VIEWS, default=VIEWS)
     args = parser.parse_args()
-    run(args.output, args.conditional, args.fresh, args.views)
+    run(args.output, args.conditional, args.fresh, args.views, args.curriculum)
