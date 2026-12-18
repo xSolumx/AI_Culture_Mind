@@ -69,3 +69,13 @@ After freezing the student, calibrate the existing six-order selector on
 the change on validation at 256 and 4096 bytes, with no adaptation. Leave
 the selector out of the primary test and the fast decoder. This checks
 whether the earlier lookup gains transfer to a stronger language model.
+
+## Teacher-matched control
+
+The extended Mamba-3 run reached 2.12322 validation bits per byte. Before
+test scoring, train SISO on the same three teachers and target sequences
+as the student with the same temperature and mixture coefficient. Keep
+SISO's original hard next-byte objective for the other 65%. Compare both
+plain and distilled SISO to the student and report every result. This
+matches teacher access and exposure. The auxiliary losses, compute, model
+and implementation are different.

@@ -68,7 +68,7 @@ def score(model, stream, length=LENGTH):
                 bpb=(totals / (n * math.log(2))).tolist())
 
 
-def fit(arm, seed, steps, output):
+def fit(arm, seed, steps, output, *, teacher_root=None):
     from hybrid_memory_v1_4.optimizers import HarmonicMuonAdamW
     start, env = revision(), environment()
     train, sha = tiny_shakespeare_bytes("train", offline=True)
@@ -77,7 +77,12 @@ def fit(arm, seed, steps, output):
     output.mkdir(parents=True, exist_ok=True)
     if path.exists() or path.with_suffix(".json").exists():
         raise FileExistsError(path)
-    teacher = restore(output, "independent", seed).requires_grad_(False) if arm == "student" else None
+    if teacher_root is not None and arm != "mamba3":
+        raise ValueError("external teacher directory is for the paired SISO control")
+    if arm == "student":
+        teacher_root = output
+    teacher = (restore(teacher_root, "independent", seed).requires_grad_(False)
+               if teacher_root is not None else None)
     _seed_all(seed)
     model = make(arm).cuda()
     opt = HarmonicMuonAdamW(model, lr=0.003, weight_decay=0.01)
@@ -92,12 +97,14 @@ def fit(arm, seed, steps, output):
         if isinstance(model, Trefoil):
             result = model(x, all_exits=True)
             loss = objective(result, y, model)
-            if teacher is None:
-                return loss
-            targets = (teacher(x)["logits"] / 1.5).softmax(-1)
-            soft = F.cross_entropy((result["logits"] / 1.5).flatten(0, 1), targets.flatten(0, 1))
-            return 0.65 * loss + 0.35 * 1.5**2 * soft
-        return F.cross_entropy(model(x)["logits"].flatten(0, 1), y.flatten())
+        else:
+            result = model(x)
+            loss = F.cross_entropy(result["logits"].flatten(0, 1), y.flatten())
+        if teacher is None:
+            return loss
+        targets = (teacher(x)["logits"] / 1.5).softmax(-1)
+        soft = F.cross_entropy((result["logits"] / 1.5).flatten(0, 1), targets.flatten(0, 1))
+        return 0.65 * loss + 0.35 * 1.5**2 * soft
     print("Warmup", arm, seed, parameter_count(model), flush=True)
     loss_at(data[0]).backward()
     for name, p in model.named_parameters():
@@ -136,7 +143,7 @@ def fit(arm, seed, steps, output):
                   tokens=steps*BATCH*LENGTH, training_target_sha256=digest, train_sha256=sha,
                   validation_sha256=valsha, checkpoint_sha256=_file_sha256(path), optimizer=type(opt).__name__)
     if teacher is not None:
-        report["teacher_sha256"] = _file_sha256(output / f"independent_{seed}.pt")
+        report["teacher_sha256"] = _file_sha256(teacher_root / f"independent_{seed}.pt")
     write_json(path.with_suffix(".json"), report)
     print(arm, validation, flush=True)
 
@@ -147,6 +154,7 @@ if __name__ == "__main__":
     parser.add_argument("--arms", nargs="+", choices=ARMS, default=ARMS)
     parser.add_argument("--seed", type=int, default=3109)
     parser.add_argument("--steps", type=int, default=3000)
+    parser.add_argument("--teacher-root", type=Path, help="paired Mamba-3 teacher directory")
     args = parser.parse_args()
     for arm in args.arms:
-        fit(arm, args.seed, args.steps, args.output)
+        fit(arm, args.seed, args.steps, args.output, teacher_root=args.teacher_root)
