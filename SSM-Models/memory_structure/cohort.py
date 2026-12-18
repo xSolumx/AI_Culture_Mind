@@ -27,13 +27,13 @@ def digest(path):
 def environment():
     if torch.cuda.get_device_capability() != (7, 5):
         raise RuntimeError("confirmation requires native SM75")
-    return dict(
-        device=torch.cuda.get_device_name(),
-        torch=torch.__version__,
-        cuda=torch.version.cuda,
-        sources={f.name: digest(f) for f in sorted(HERE.glob("*.py"))},
-        protocol=digest(HERE / "PROTOCOL.md"),
-    )
+    return {
+        "device": torch.cuda.get_device_name(),
+        "torch": torch.__version__,
+        "cuda": torch.version.cuda,
+        "sources": {f.name: digest(f) for f in sorted(HERE.glob("*.py"))},
+        "protocol": digest(HERE / "PROTOCOL.md"),
+    }
 
 
 def attempt(relation):
@@ -47,13 +47,13 @@ def attempt(relation):
 def export(model):
     relation = comparisons(model)
     consensus = agreement(relation)
-    return dict(
-        weights={k: v.detach().cpu().tolist() for k, v in model.named_parameters()},
-        threshold=model.cut.sigmoid().item(),
-        raw=attempt(relation),
-        compiled=attempt(consensus),
-        changed_pairs=int((relation != consensus).sum()),
-    )
+    return {
+        "weights": {k: v.detach().cpu().tolist() for k, v in model.named_parameters()},
+        "threshold": model.cut.sigmoid().item(),
+        "raw": attempt(relation),
+        "compiled": attempt(consensus),
+        "changed_pairs": int((relation != consensus).sum()),
+    }
 
 
 def run(path):

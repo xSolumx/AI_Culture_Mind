@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import numpy as np
 import torch
-
 from compare_recurrences import GROUPS
 
 # Each alphabet generates the world. Ordering is secretly permuted in each run.

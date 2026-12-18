@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import torch
-from torch import nn
-from torch.nn import functional as F
-
 from pure_spin8_ssm.torch_backend import spin8_group_actions
 from spin8_triality import TRIALITY_REPRESENTATIONS, torch_triality_generators
+from torch import nn
+from torch.nn import functional as F
 
 
 class AddressModel(nn.Module):

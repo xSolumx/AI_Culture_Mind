@@ -7,7 +7,6 @@ from dataclasses import dataclass
 
 import numpy as np
 import torch
-
 from latent_group_discovery import TransitionEvidence
 from pure_f4_delta_ssm_v1_3.dynamic_keys import KeyState, discover
 
