@@ -106,6 +106,8 @@ class ExceptionalDeltaConfig:
     dropout: float = 0.0
     tie_embeddings: bool = True
     activation_checkpointing: bool = False
+    # Control for the scalar contraction bundled with the E6 value action.
+    primitive_decay_only: bool = False
 
     def __post_init__(self) -> None:
         dimensions = (
@@ -138,6 +140,14 @@ class ExceptionalDeltaConfig:
             raise ValueError("unknown query parameterization")
         if self.noncompact_stability not in {"none", "frobenius_bound"}:
             raise ValueError("unknown noncompact stability policy")
+        if self.primitive_decay_only and (
+            self.primitive_transport_enabled
+            or self.noncompact_stability != "frobenius_bound"
+            or self.action_geometry != "canonical_product"
+            or self.action_algebra != "e6"
+            or self.action_schedule is not None
+        ):
+            raise ValueError("decay-only requires canonical E6 with bound and transport off")
         if self.action_geometry == "canonical_product":
             if self.action_algebra not in {"f4", "e6"}:
                 raise ValueError("canonical_product supports only F4 or E6")
@@ -521,20 +531,16 @@ class ExceptionalDeltaBlock(nn.Module):
         value = F.silu(local_value)
         fields = self._control_fields(value, valid_mask)
         primitive_action = isinstance(self.action, PrimitiveExceptionalAction)
-        use_primitive_events = (
-            primitive_action and self.config.primitive_transport_enabled
-        )
-        use_identity_fast_path = self.config.identity_fast_path and (
-            isinstance(self.action, IdentityAction)
-            or (primitive_action and not self.config.primitive_transport_enabled)
+        use_identity_fast_path = self.config.identity_fast_path and isinstance(
+            self.action, IdentityAction
         )
         memory = None if state is None else state.memory
         if memory is None:
             memory = value.new_zeros((value.shape[0], *self.state_shape))
 
         next_phase = 0
-        used_fused_primitive = False
-        if use_primitive_events:
+        if primitive_action:
+            transport = self.config.primitive_transport_enabled
             phase = 0 if state is None else state.transport_phase
             stride = self.config.action_event_stride
             first_event, event_count = primitive_event_layout(
@@ -563,7 +569,11 @@ class ExceptionalDeltaBlock(nn.Module):
                 event_coordinates = event_coordinates * valid_mask[
                     :, event_indices, None
                 ].to(event_coordinates.dtype)
-            if event_positions and self.config.noncompact_stability == "frobenius_bound":
+            if (
+                event_positions
+                and (transport or self.config.primitive_decay_only)
+                and self.config.noncompact_stability == "frobenius_bound"
+            ):
                 bounds = self.action.log_operator_norm_bound(event_coordinates)
                 multiplier = torch.ones_like(fields["retention"])
                 multiplier[:, event_indices] = torch.exp(-bounds)[..., None]
@@ -596,9 +606,13 @@ class ExceptionalDeltaBlock(nn.Module):
                 # Primitive action maps column coordinates.  Applying it to
                 # basis vectors returns rows of R.T, while the affine scan
                 # stores R for the map S -> A S R.T.
-                event_actions = self.action(
-                    basis, event_coordinates
-                ).transpose(-1, -2)
+                if transport:
+                    event_actions = self.action(basis, event_coordinates).transpose(-1, -2)
+                else:
+                    # Preserve the controller and optimizer budget even when
+                    # the identity action has identically zero derivatives.
+                    zero_controller = event_coordinates.sum(dim=-1)[..., None, None]
+                    event_actions = basis + zero_controller * 0.0
                 reads, _, final_memory = parallel_chunked_primitive_delta_scan(
                     fields["retention"],
                     fields["write_key"],
@@ -622,6 +636,7 @@ class ExceptionalDeltaBlock(nn.Module):
                     event_stride=stride,
                     event_phase=stride - 1,
                     position_offset=phase,
+                    transport_enabled=transport,
                 )
             else:
                 reads, final_memory = primitive_delta_recurrence_reference(
@@ -636,110 +651,8 @@ class ExceptionalDeltaBlock(nn.Module):
                     event_stride=stride,
                     event_phase=stride - 1,
                     position_offset=phase,
+                    transport_enabled=transport,
                 )
-            used_fused_primitive = True
-            next_phase = (phase + value.shape[1]) % stride
-        elif primitive_action:
-            # The dead-budget control retains the event-only coordinate head,
-            # its backward path, parameters, and optimizer state.  Multiplying
-            # by zero removes only the state action, isolating its marginal
-            # systems and quality effect.
-            phase = 0 if state is None else state.transport_phase
-            stride = self.config.action_event_stride
-            first_event, event_count = primitive_event_layout(
-                value.shape[1],
-                stride,
-                event_phase=stride - 1,
-                position_offset=phase,
-            )
-            event_positions = tuple(
-                first_event + event * stride for event in range(event_count)
-            )
-            event_indices = list(event_positions)
-            if self.action_controller is None:
-                raise AssertionError("primitive action controller is unavailable")
-            dead_coordinates = self.action_controller(value[:, event_indices]).reshape(
-                value.shape[0],
-                len(event_positions),
-                self.config.action_factors,
-                self.action.coordinate_dim,
-            )
-            dead_coordinates = (
-                dead_coordinates[:, :, 0, :]
-                * self.config.action_coordinate_scale
-            )
-            if valid_mask is not None and event_positions:
-                dead_coordinates = dead_coordinates * valid_mask[
-                    :, event_indices, None
-                ].to(dead_coordinates.dtype)
-            use_native_primitive = self.action.backend == "cuda" or (
-                self.action.backend == "auto"
-                and sys.platform == "linux"
-                and value.device.type == "cuda"
-                and value.dtype == torch.float32
-                and torch.cuda.get_device_capability(value.device) == (7, 5)
-            )
-            use_chunked_parallel = (
-                self.config.primitive_sequence_backend == "chunked_parallel"
-                or (
-                    self.config.primitive_sequence_backend == "auto"
-                    and value.shape[1] >= 256
-                )
-            ) and phase == 0 and value.shape[1] % stride == 0
-            if use_chunked_parallel:
-                identity = torch.eye(
-                    self.action.representation_dim,
-                    dtype=value.dtype,
-                    device=value.device,
-                ).expand(
-                    value.shape[0],
-                    len(event_positions),
-                    self.action.representation_dim,
-                    self.action.representation_dim,
-                )
-                zero_controller = dead_coordinates.sum(dim=-1)[..., None, None]
-                event_actions = identity + zero_controller * 0.0
-                reads, _, final_memory = parallel_chunked_primitive_delta_scan(
-                    fields["retention"],
-                    fields["write_key"],
-                    fields["erase_key"],
-                    fields["write_value"],
-                    memory,
-                    fields["query"],
-                    event_actions,
-                    event_stride=stride,
-                )
-            elif use_native_primitive:
-                reads, final_memory = primitive_delta_recurrence_cuda(
-                    fields["retention"],
-                    fields["write_key"],
-                    fields["erase_key"],
-                    fields["write_value"],
-                    memory,
-                    fields["query"],
-                    dead_coordinates,
-                    self.action,
-                    event_stride=stride,
-                    event_phase=stride - 1,
-                    position_offset=phase,
-                    transport_enabled=False,
-                )
-            else:
-                reads, final_memory = primitive_delta_recurrence_reference(
-                    fields["retention"],
-                    fields["write_key"],
-                    fields["erase_key"],
-                    fields["write_value"],
-                    memory,
-                    fields["query"],
-                    dead_coordinates,
-                    self.action.algebra,
-                    event_stride=stride,
-                    event_phase=stride - 1,
-                    position_offset=phase,
-                    transport_enabled=False,
-                )
-            used_fused_primitive = True
             next_phase = (phase + value.shape[1]) % stride
         elif scan_mode == "auto":
             if value.shape[1] > 256:
@@ -747,7 +660,7 @@ class ExceptionalDeltaBlock(nn.Module):
             else:
                 scan_mode = "parallel" if value.shape[1] > 1 else "recurrent"
         action = None
-        if not use_primitive_events and not use_identity_fast_path:
+        if not primitive_action and not use_identity_fast_path:
             action = self.action.ordered(fields["coordinates"])
             if self.config.noncompact_stability == "frobenius_bound":
                 log_norm_bound = self.action.log_operator_norm_bound(
@@ -756,7 +669,7 @@ class ExceptionalDeltaBlock(nn.Module):
                 fields["retention"] = fields["retention"] * torch.exp(
                     -log_norm_bound
                 )[..., None]
-        if used_fused_primitive:
+        if primitive_action:
             pass
         elif scan_mode == "recurrent_direct":
             reads, _, final_memory = direct_recurrent_delta_scan(

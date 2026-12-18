@@ -101,6 +101,13 @@ VARIANTS = {
         "action_event_stride": 32,
         "primitive_transport_enabled": False,
     },
+    "e6_primitive_decay": {
+        "action_algebra": "e6",
+        "action_geometry": "canonical_product",
+        "action_event_stride": 32,
+        "primitive_transport_enabled": False,
+        "primitive_decay_only": True,
+    },
     "e6_primitive_all_token": {
         "action_algebra": "e6",
         "action_geometry": "canonical_product",
@@ -131,6 +138,14 @@ def _seed_all(seed: int) -> None:
 
 def _file_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _parameter_sha256(model: torch.nn.Module) -> str:
+    digest = hashlib.sha256()
+    for name, tensor in model.named_parameters():
+        digest.update(f"{name}:{tensor.shape}:{tensor.dtype}".encode())
+        digest.update(tensor.detach().cpu().contiguous().numpy().tobytes())
+    return digest.hexdigest()
 
 
 def _build_model(name: str, config: TrainingConfig) -> torch.nn.Module:
@@ -260,6 +275,7 @@ def _run_one(
             raise AssertionError("identity reference must be ExceptionalDeltaLM")
         _copy_shared_exceptional_initialization(base_model, reference.to(device))
         del reference
+    initial_parameters = _parameter_sha256(base_model)
     if execution == "reduce-overhead" and name != "identity_safe":
         raise RuntimeError(
             "reduce-overhead is qualified only for identity transport on SM75; "
@@ -348,8 +364,8 @@ def _run_one(
         gradient_norm = torch.nn.utils.clip_grad_norm_(
             model.parameters(), config.gradient_clip
         )
-        if not torch.isfinite(gradient_norm):
-            raise FloatingPointError(f"nonfinite gradient in {name} at step {step}")
+        if not (torch.isfinite(gradient_norm) & torch.isfinite(loss)):
+            raise FloatingPointError(f"nonfinite loss or gradient in {name} at step {step}")
         maximum_gradient_norm = max(maximum_gradient_norm, float(gradient_norm))
         optimizer.step()
         if step in {1, max(1, config.steps // 2), config.steps}:
@@ -387,6 +403,7 @@ def _run_one(
     return {
         "name": name,
         "parameters": parameter_count(base_model),
+        "initial_parameters_sha256": initial_parameters,
         "cache_scalars": getattr(base_model, "cache_scalars", None),
         "execution": execution,
         "optimizer": optimizer_report,

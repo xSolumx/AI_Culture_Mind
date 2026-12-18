@@ -119,13 +119,18 @@ def test_activation_checkpointing_preserves_outputs_states_and_gradients() -> No
         torch.testing.assert_close(candidate, oracle, rtol=2e-12, atol=2e-12)
 
 
-def test_chunked_primitive_model_matches_recurrent_outputs_and_gradients() -> None:
+@pytest.mark.parametrize("transport,decay", [(True, False), (False, True), (False, False)])
+def test_chunked_primitive_model_matches_recurrent_outputs_and_gradients(
+    transport: bool, decay: bool
+) -> None:
     torch.manual_seed(20260827)
     common = {
         "num_layers": 2,
         "action_geometry": "canonical_product",
         "primitive_backend": "reference",
         "action_event_stride": 3,
+        "primitive_transport_enabled": transport,
+        "primitive_decay_only": decay,
     }
     recurrent = _tiny(
         primitive_sequence_backend="recurrent", **common
@@ -155,6 +160,39 @@ def test_chunked_primitive_model_matches_recurrent_outputs_and_gradients() -> No
     )
     for candidate, oracle in zip(actual_gradients, expected_gradients, strict=True):
         torch.testing.assert_close(candidate, oracle, rtol=3e-4, atol=2e-7)
+
+
+def test_decay_only_preserves_exact_compensation_without_value_transport() -> None:
+    with pytest.raises(ValueError, match="decay-only"):
+        _tiny(primitive_decay_only=True)
+    torch.manual_seed(96)
+    model = _tiny(
+        action_geometry="canonical_product", primitive_backend="reference",
+        action_event_stride=3, primitive_transport_enabled=False,
+        primitive_decay_only=True,
+    ).double()
+    block = model.blocks[0]
+    # Put the entire noncompact signal in a known bias, so a single event
+    # is exactly a scalar rescaling of the incoming memory.
+    with torch.no_grad():
+        block.action_controller.weight.zero_()
+        block.action_controller.bias.fill_(1.0)
+    tokens = torch.tensor([[1, 2, 3]])
+    state = model(tokens[:, :2])["states"][0]
+    from dataclasses import replace
+
+    theta = block.action_controller.bias * model.config.action_coordinate_scale
+    scale = torch.exp(-block.action.log_operator_norm_bound(theta))
+    assert 0 < scale.item() < 1
+    scaled = replace(state, memory=state.memory * scale, transport_phase=0)
+    expected = model(tokens[:, 2:], states=[scaled])["states"][0]
+    actual = model(tokens)["states"][0]
+    torch.testing.assert_close(actual.memory, expected.memory, rtol=1e-10, atol=1e-12)
+    actual.memory.square().sum().backward()
+    gradient = block.action_controller.bias.grad
+    mask = block.action.content_mask.bool()
+    assert torch.count_nonzero(gradient[~mask]) == 0
+    assert torch.count_nonzero(gradient[mask]) > 0
 
 
 def test_every_action_tier_and_update_parameterization_executes() -> None:
