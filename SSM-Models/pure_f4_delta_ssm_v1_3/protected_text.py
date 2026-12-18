@@ -24,7 +24,8 @@ LOCAL = "local_delta"
 HISTORICAL = ROOT / "artifacts/lean_e6_quality_sm75_2026-12-18.json"
 
 
-def run(output: Path, *, local_only: bool = False, with_copy: bool = False):
+def run(output: Path, *, local_only: bool = False, with_copy: bool = False, pointer: bool = False):
+    with_copy = with_copy or pointer
     start = revision()
     env = environment()
     train, train_sha = tiny_shakespeare_bytes("train", offline=True)
@@ -53,7 +54,7 @@ def run(output: Path, *, local_only: bool = False, with_copy: bool = False):
         rows = {}
         arms = (ACTIVE, CONTROL) if i != 1 else (CONTROL, ACTIVE)
         if local_only or with_copy:
-            arms = ("copy_delta" if with_copy else LOCAL,)
+            arms = ("pointer_delta" if pointer else "copy_delta" if with_copy else LOCAL,)
         for arm in arms:
             print(f"Training {seed} {arm}", flush=True)
             path = output / f"{arm}_seed{seed}.pt"
@@ -100,5 +101,6 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--local-only", action="store_true")
     group.add_argument("--with-copy", action="store_true")
+    group.add_argument("--pointer", action="store_true")
     args = parser.parse_args()
-    run(args.output, local_only=args.local_only, with_copy=args.with_copy)
+    run(args.output, local_only=args.local_only, with_copy=args.with_copy, pointer=args.pointer)
