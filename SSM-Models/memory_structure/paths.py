@@ -86,13 +86,15 @@ def transition_probabilities(logits, decision):
     return torch.lerp(early, recent, decision.sigmoid()[..., None, None])
 
 
-def loss(model, choice, words, batch):
+def loss(model, choice, words, batch, *, conditional=False):
     links, query, bit, dest, start, values, answer = batch
     n = links.shape[1]
     states = model.encode(words)
     logits = model.logits(states @ states.T)
     scores = logits[query[:, :, None, None], links[:, None]]
     mass = transition_probabilities(scores, choice[bit])
+    if conditional:
+        mass = mass / mass.sum(-1, keepdim=True).clamp_min(1e-30)
     cur = torch.zeros_like(values, dtype=mass.dtype).scatter_(1, start[:, None], 1.0)
     for weights in mass.unbind(1):
         jumps = (cur[..., None] * weights).flatten(1)
@@ -102,7 +104,7 @@ def loss(model, choice, words, batch):
     return -prob.clamp_min(1e-35).log().mean()
 
 
-def train(data, seed, view):
+def train(data, seed, view, *, conditional=False):
     torch.manual_seed(seed)
     model = AddressModel(4, view).cuda()
     choice = nn.Parameter(torch.zeros(2, device="cuda"))
@@ -115,7 +117,7 @@ def train(data, seed, view):
             0.001 + 0.034 * (1 + math.cos(math.pi * i / 600)) / 2
         )
         opt.zero_grad(set_to_none=True)
-        objective = loss(model, choice, words, batch)
+        objective = loss(model, choice, words, batch, conditional=conditional)
         objective.backward()
         opt.step()
         if i in (0, 1, 98, 99, 298, 299, 598, 599):
@@ -125,17 +127,30 @@ def train(data, seed, view):
     return {"history": history, "decision": choice.tolist(), **export(model.eval())}
 
 
-def run(output):
+FRESH = (3691, 3701, 3719)
+
+
+def run(output, conditional=False, fresh=False, views=VIEWS):
+    if fresh and not conditional:
+        raise ValueError("fresh seeds are reserved for conditional confirmation")
+    seeds = FRESH if fresh else SEEDS
     artifact = {
         "environment": environment(),
         "plan": digest(Path(__file__).with_name("PATH_PROTOCOL.md")),
+        "conditional": conditional,
+        "fresh": fresh,
+        "views": list(views),
         "rows": [],
     }
+    if conditional:
+        artifact["conditioning_plan"] = digest(
+            Path(__file__).with_name("PATH_CONDITIONING.md")
+        )
     for wi, world in enumerate(WORLDS):
-        for si, seed in enumerate(SEEDS):
+        for si, seed in enumerate(seeds):
             data = examples(law(world, seed), seed, (wi + si) % 2)
-            for view in VIEWS:
-                row = train(data, seed + 2, view)
+            for view in views:
+                row = train(data, seed + 2, view, conditional=conditional)
                 print(
                     world,
                     seed,
@@ -154,4 +169,8 @@ def run(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    run(parser.parse_args().output)
+    parser.add_argument("--conditional", action="store_true")
+    parser.add_argument("--fresh", action="store_true")
+    parser.add_argument("--views", nargs="+", choices=VIEWS, default=VIEWS)
+    args = parser.parse_args()
+    run(args.output, args.conditional, args.fresh, args.views)

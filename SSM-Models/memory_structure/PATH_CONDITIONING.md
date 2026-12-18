@@ -1,0 +1,5 @@
+# Conditional routing when existence is guaranteed
+
+The [first multi-hop experiment](PATH_PROTOCOL.md) showed frequent contradictions in early runs. Every generated location contains every address. Keep the exact same models, initialization, terminal answers, world seeds, optimizer, batches, update count, compiler and evaluation. After computing each location's probabilities over outgoing links, divide them by their sum so that choosing no link is impossible. This conditions on a true property of this task. Do not apply this to the separate optional-answer memory task.
+
+First check the identical seeds as a paired diagnostic. If at least one architecture reaches eight of nine, repeat each qualifying architecture on fresh seeds 3691, 3701 and 3719 across all three worlds. Require eight exact runs out of nine for confirmation. Report refused tables, direction errors and wrong paths separately. The only objective change is that probability cannot escape through missing links. Fresh maps, fixed structure, no intermediate labels.
