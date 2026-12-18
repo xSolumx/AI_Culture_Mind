@@ -1,0 +1,9 @@
+# Does a Spin similarity help Duet decide when to copy?
+
+Use the saved [distilled Duet checkpoints and copy policies](../pure_f4_delta_ssm_v1_3/TREFOIL_RESULTS.md) for 3109, 3119 and 3137. Keep them frozen. No synthetic states, data, checkpoints or other text enter training. Keep the chronological test split closed.
+
+Each byte prediction already has a probability of using the neural prediction and six possible sources for copying. Each source is the latest earlier match of a suffix of length one through six. For each candidate, compare the four bytes immediately **before** that suffix in the current context and in its earlier occurrence. Ignore the comparison if either context is too short. The candidate successor never enters these two four-byte windows.
+
+Fit a small adjustment to each copy logit. All variants can shift the baseline for each suffix length. Compare just that shift, the fraction of identical preceding bytes, single-view learned rotations, full three-view learned rotations and the original frozen selector. The rotation dictionary has 28 trainable angles per byte. Compare composed actions by normalized inner product. No finite address system is assumed for Shakespeare. The adjusted policy may increase or decrease the probability of copying. Train on next-byte loss alone with 384 randomly sampled 256-byte training windows per seed and 400 minibatches of 256 positions, using the same starts and batches for all adjustments. Keep the last update. Record both the original and adjusted scores.
+
+Use the same complete nonoverlapping 256-byte and 4096-byte validation windows as the previous copy experiment. Require Spin to beat all other variants on all three seeds at both lengths before calling it a reliable advantage. These are reused development data. No test or generation-speed claim follows. This probes copying, not reasoning or general knowledge.
