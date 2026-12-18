@@ -1,6 +1,7 @@
 """Paired test scores and target alignment for the selected final weights."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 from statistics import mean
@@ -84,6 +85,19 @@ def check(row, ref, arm):
     )
     if arm == "extended":
         fields = fields[:-1]
+        data, _ = tiny_shakespeare_bytes("train", offline=True)
+        starts = torch.randint(
+            len(data) - 256,
+            (6000, 8),
+            generator=torch.Generator().manual_seed(row["seed"]),
+        )
+        targets = data[starts[:, :, None] + torch.arange(1, 257)]
+        for batch, expected in ((targets[:3000], ref), (targets, row)):
+            if (
+                hashlib.sha256(batch.numpy().tobytes()).hexdigest()
+                != expected["training_target_sha256"]
+            ):
+                raise ValueError("long training sample stream differs")
     if (
         any(row[k] != ref[k] for k in fields)
         or row["validation"]["target_sha256"] != ref["validation"]["target_sha256"]

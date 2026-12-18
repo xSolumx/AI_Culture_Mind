@@ -6,6 +6,7 @@ import math
 import re
 from pathlib import Path
 
+import numpy as np
 import torch
 from pure_f4_delta_ssm_v1_3.data import tiny_shakespeare_bytes
 from pure_f4_delta_ssm_v1_3.dynamic_keys import discover
@@ -45,6 +46,27 @@ def summarize(loss, mask):
     }
 
 
+def paired_differences(blocks):
+    """Resample contiguous runs of eight reset windows, keeping the seeds fixed."""
+    rng = np.random.default_rng(8123)
+    n = len(blocks["duet"])
+    starts = rng.integers(n, size=(10000, (n + 7) // 8))
+    idx = ((starts[..., None] + np.arange(8)) % n).reshape(10000, -1)[:, :n]
+    result = {}
+    for key, values in blocks.items():
+        if not key.startswith(("light", "extended")):
+            continue
+        for name in ("duet", "siso"):
+            ref = name + ("_copy" if key.endswith("_copy") else "")
+            gap = values - blocks[ref]
+            result[f"{key}_minus_{ref}"] = {
+                "bpb": float(gap.mean()),
+                "windows_won": int((gap < 0).sum()),
+                "resampled_95": np.quantile(gap[idx].mean(1), [0.025, 0.975]).tolist(),
+            }
+    return result
+
+
 @torch.inference_mode()
 def breakdown(base, output):
     scores = json.loads((output / "quality.json").read_text())
@@ -56,6 +78,7 @@ def breakdown(base, output):
     if not torch.all(sum(mask.values()) == 1):
         raise ValueError("categories do not partition the corpus")
     rows = {}
+    blocks = {}
     for arm in scores["means"]:
         raw, copy = [], []
         for seed in SEEDS:
@@ -86,9 +109,17 @@ def breakdown(base, output):
                 store.append(arr)
         for name, losses in ((arm, raw), (arm + "_copy", copy)):
             rows[name] = summarize(torch.stack(losses), mask)
+            blocks[name] = torch.stack(losses).mean(0).reshape(-1, 256).mean(1).numpy()
             print(name, [round(d["bpb"], 4) for d in rows[name].values()], flush=True)
     write_json(
-        output / "breakdown.json", {"test_sha256": digest, "length": 256, "rows": rows}
+        output / "breakdown.json",
+        {
+            "test_sha256": digest,
+            "length": 256,
+            "rows": rows,
+            "seed_mean_window_bpb": {k: v.tolist() for k, v in blocks.items()},
+            "paired": paired_differences(blocks),
+        },
     )
 
 

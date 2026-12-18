@@ -90,3 +90,21 @@ def test_scoring_categories():
     assert masks["speaker"].sum() == 13
     assert masks["word_start"].sum() == 2
     assert masks["word_rest"].sum() == 3
+
+
+def test_overlap_and_paired_windows():
+    import numpy as np
+
+    from .breakdown import paired_differences
+    from .generation import longest
+
+    assert longest(b"thou art my love", b"x my lover") == b" my love"
+    assert longest(b"thou", b"abc") == b""
+    blocks = {
+        "duet": np.arange(217),
+        "siso": np.arange(217) + 1,
+        "light": np.arange(217) - 1,
+    }
+    result = paired_differences(blocks)
+    assert result["light_minus_duet"]["resampled_95"] == [-1.0, -1.0]
+    assert result["light_minus_siso"]["windows_won"] == 217
