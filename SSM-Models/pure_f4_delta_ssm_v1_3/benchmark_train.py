@@ -115,6 +115,7 @@ VARIANTS = {
         "action_event_stride": 1,
     },
     "copy_delta": {"baseline": "copy_delta"},
+    "pointer_delta": {"baseline": "pointer_delta"},
     "local_delta": {
         "action_geometry": "canonical_product", "primitive_transport_enabled": False,
         "local_delta": True,
@@ -169,8 +170,8 @@ def _build_model(name: str, config: TrainingConfig) -> torch.nn.Module:
         variant["protected_slots"] = config.memory_width // 2
     d_model = int(variant.pop("d_model_override", config.d_model))
     baseline = variant.pop("baseline", None)
-    if baseline == "copy_delta":
-        return CopyDeltaLM(_build_model("local_delta", config))
+    if baseline in {"copy_delta", "pointer_delta"}:
+        return CopyDeltaLM(_build_model("local_delta", config), pointer=baseline == "pointer_delta")
     if baseline == "mamba2_official":
         from pure_spin_ssm_v1_2.mamba2_baseline import OfficialMamba2LM
 

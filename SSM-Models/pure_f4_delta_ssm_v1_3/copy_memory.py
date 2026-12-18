@@ -14,6 +14,7 @@ class CopyConfig:
     vocab_size: int = 256
     protected_slots: int = 4
     value_dim: int = 27
+    key_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -53,11 +54,12 @@ class ByteCopyHead(nn.Module):
         if min(config.vocab_size, config.protected_slots, config.value_dim) < 1:
             raise ValueError("copy dimensions must be positive")
         self.config = config
-        self.routing = nn.Embedding(config.vocab_size, config.protected_slots + 2)
+        gates = 1 if config.key_only else 2
+        self.routing = nn.Embedding(config.vocab_size, config.protected_slots + gates)
         self.dictionary = nn.Embedding(config.vocab_size, config.value_dim)
         nn.init.normal_(self.routing.weight, std=0.25)
         with torch.no_grad():
-            self.routing.weight[:, -2:].fill_(0.015)
+            self.routing.weight[:, -gates:].fill_(0.03 / gates)
         self.relaxation = 0.0
 
     def forward(self, tokens: torch.Tensor, states: list[CopyState] | None = None):
@@ -77,8 +79,10 @@ class ByteCopyHead(nn.Module):
             ):
                 raise ValueError("invalid copy cache")
         routed = self.routing(torch.cat((previous, tokens), dim=1))
-        logits = routed[..., :-2]
-        score = routed[:, :-1, -2:-1] + routed[:, 1:, -1:]
+        logits = routed[..., :cfg.protected_slots]
+        score = routed[:, :-1, cfg.protected_slots:cfg.protected_slots + 1]
+        if not cfg.key_only:
+            score = score + routed[:, 1:, -1:]
         # Start with small continuous assignments. Ramp to discrete updates.
         # Keep a nonzero derivative for closed gates during training.
         soft = (4 * logits).softmax(dim=-1)
@@ -106,10 +110,10 @@ class ByteCopyHead(nn.Module):
 class CopyDeltaLM(nn.Module):
     """Combine local Delta and a single shared byte-copy head at the logits."""
 
-    def __init__(self, backbone: nn.Module):
+    def __init__(self, backbone: nn.Module, *, pointer: bool = False):
         super().__init__()
         self.backbone = backbone
-        self.config = CopyConfig(vocab_size=backbone.config.vocab_size)
+        self.config = CopyConfig(vocab_size=backbone.config.vocab_size, key_only=pointer)
         self.copy_head = ByteCopyHead(self.config)
         self.strength = nn.Embedding(self.config.vocab_size, 1)
         nn.init.constant_(self.strength.weight, -1.4)
@@ -124,5 +128,14 @@ class CopyDeltaLM(nn.Module):
             raise ValueError("expected backbone state and a final copy state")
         local = self.backbone(tokens, None if states is None else states[:-1])
         copy = self.copy_head(tokens, None if states is None else states[-1:])
-        logits = local["logits"] + self.strength(tokens).sigmoid() * copy["logits"]
+        mixing = self.strength(tokens)
+        if self.config.key_only:
+            # The copy channel has its own normalized probability mass.
+            # A novel value need never earn a large backbone logit.
+            logits = torch.logaddexp(
+                F.logsigmoid(-mixing) + local["logits"].log_softmax(-1),
+                F.logsigmoid(mixing) + copy["logits"].log_softmax(-1),
+            )
+        else:
+            logits = local["logits"] + mixing.sigmoid() * copy["logits"]
         return {"logits": logits, "states": local["states"] + copy["states"]}

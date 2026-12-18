@@ -51,7 +51,9 @@ def transfer(model, seed: int):
                     (hits.float() / 256).tolist(), strict=True))
 
 
-def run(output: Path, *, joint: bool = False, standalone: Path | None = None):
+def run(output: Path, *, joint: bool = False, standalone: Path | None = None, pointer: bool = False):
+    if pointer and not joint:
+        raise ValueError("pointer requires a joint model")
     start, env = revision(), environment()
     original = json.loads(ORIGINAL.read_text(encoding="utf-8"))
     output.mkdir(parents=True, exist_ok=False)
@@ -63,7 +65,7 @@ def run(output: Path, *, joint: bool = False, standalone: Path | None = None):
             cfg = TrainingConfig(d_model=64, layers=2, memory_width=8, update_rank=1,
                                  channel_mixer="swiglu", readout_mode="vector", seed=seed,
                                  batch_size=32, sequence_length=64, steps=600)
-            model = _build_model("copy_delta", cfg).cuda()
+            model = _build_model("pointer_delta" if pointer else "copy_delta", cfg).cuda()
             head = model.copy_head
             groups = [{"params": model.backbone.parameters(), "lr": 0.003},
                       {"params": model.strength.parameters()}, {"params": head.parameters()}]
@@ -111,7 +113,8 @@ def run(output: Path, *, joint: bool = False, standalone: Path | None = None):
     if start != revision():
         raise RuntimeError("source drift")
     write_json(output / "copy.json", dict(
-        revision=start, environment=env, results=results, joint=joint, passed=all(map(passed, results)),
+        revision=start, environment=env, results=results, joint=joint, pointer=pointer,
+        passed=all(map(passed, results)),
         reference_sha256=_file_sha256(ORIGINAL),
         sources={n: _file_sha256(ROOT / n) for n in ("copy_screen.py", "copy_memory.py", "protected_recall.py")},
     ))
@@ -121,6 +124,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--joint", action="store_true")
+    parser.add_argument("--pointer", action="store_true")
     parser.add_argument("--standalone", type=Path)
     args = parser.parse_args()
-    run(args.output, joint=args.joint, standalone=args.standalone)
+    run(args.output, joint=args.joint, standalone=args.standalone, pointer=args.pointer)
