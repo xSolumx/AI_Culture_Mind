@@ -6,6 +6,13 @@ This folder is the isolated correctness and evidence boundary for the v1.3
 frontier. The model is not a renamed v1.2 and does not inherit its language-
 quality or throughput claims.
 
+**2026-12-18 architecture update.** The [repair log and measured results](PROTECTED_RESULTS.md)
+cover a four-row text model (2.5982 validation bits/byte, 5,760 cache bytes)
+and a separate pointer model for key-directed copying. The latter solves
+the two-key 4K overwrite task with unfamiliar values and fails on unfamiliar
+keys. [Load either trained model](PROTECTED_RESULTS.md#local-checkpoints).
+The original exceptional configurations remain available for comparison.
+
 The implemented 27-dimensional state hierarchy is
 
 \[
@@ -156,8 +163,9 @@ python -m pure_f4_delta_ssm_v1_3.benchmark_sparse_inference_cost `
 The dense-action cost problem is solved for periodic sparse events.  The next
 systems work is fusing chunk-map composition for low-batch long training and
 fusing the ordinary one-token host around the already-cheap action. The
-[December research log](LEAN_E6_RESULTS.md#research-log) records why the next
-memory experiment should measure the effect of repeated erasures first.
+[December research log](LEAN_E6_RESULTS.md#research-log) identifies repeated
+erasures. The [follow-up experiments](PROTECTED_RESULTS.md) test exact
+replacement, address learning and the cost of mixing copy and text scores.
 
 See [CONSTRAINT_AUDIT.md](CONSTRAINT_AUDIT.md) for the research-chain audit and
 [MATHEMATICAL_DESIGN.md](MATHEMATICAL_DESIGN.md) for the equations and the

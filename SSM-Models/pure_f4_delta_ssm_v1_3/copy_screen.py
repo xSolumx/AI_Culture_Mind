@@ -100,7 +100,9 @@ def run(output: Path, *, joint: bool = False, standalone: Path | None = None, po
                    training_sha256=digest.hexdigest(), checkpoint_sha256=_file_sha256(path),
                    transfer=transfer(model, seed))
         if standalone is not None:
-            report = ROOT / "artifacts/byte_copy_sm75_2026-12-18.json"
+            report = standalone / "copy.json"
+            if json.loads(report.read_text(encoding="utf-8")).get("joint", False):
+                raise ValueError("expected a standalone copy report")
             old, = [r for r in json.loads(report.read_text())["results"] if r["seed"] == seed]
             original_path = standalone / path.name
             if _file_sha256(original_path) != old["checkpoint_sha256"]:

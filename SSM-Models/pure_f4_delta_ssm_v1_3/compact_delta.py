@@ -12,11 +12,9 @@ import torch
 
 from .benchmark_train import TrainingConfig, _build_model, _file_sha256
 from .data import tiny_shakespeare_bytes
-from .lean_quality import ROOT, SEEDS, batches, environment, revision, write_json
+from .lean_quality import SEEDS, batches, environment, revision, write_json
 from .model import ExceptionalDeltaLM, parameter_count
 from .protected_text import CONTROL
-
-REPORT = ROOT / "artifacts/protected_text_sm75_2026-12-18.json"
 
 
 def compact(model: ExceptionalDeltaLM) -> ExceptionalDeltaLM:
@@ -69,7 +67,8 @@ def check(original, reduced, validation, valid):
 def run(source: Path, output: Path):
     start = revision()
     env = environment()
-    report = json.loads(REPORT.read_text(encoding="utf-8"))
+    source_report = source / "text.json"
+    report = json.loads(source_report.read_text(encoding="utf-8"))
     valid, sha = tiny_shakespeare_bytes("validation", offline=True)
     if sha != report["validation_sha256"] or env != report["environment"]:
         raise ValueError("validation or runtime mismatch")
@@ -96,7 +95,7 @@ def run(source: Path, output: Path):
         raise RuntimeError("source drift")
     write_json(output / "compact.json", dict(
         revision=start, environment=env, results=results, validation_sha256=sha,
-        source_report_sha256=_file_sha256(REPORT), runner_sha256=_file_sha256(Path(__file__)),
+        source_report_sha256=_file_sha256(source_report), runner_sha256=_file_sha256(Path(__file__)),
     ))
 
 

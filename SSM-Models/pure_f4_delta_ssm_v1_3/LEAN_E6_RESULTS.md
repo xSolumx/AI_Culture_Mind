@@ -2,6 +2,9 @@
 
 **2026-12-18 · RTX 2070 SUPER · SM75 · WSL · FP32**
 
+Follow the [architecture repair and recall results](PROTECTED_RESULTS.md)
+for the subsequent controlled no-edit test and new compact text reference.
+
 **Decision.** Keep the compact cache. Use the scalar decay control for
 future comparisons. Full E6 failed both the [local and external quality
 criteria](LEAN_E6_PROTOCOL.md). The extra history barely affected this

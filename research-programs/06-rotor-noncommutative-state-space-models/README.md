@@ -178,8 +178,11 @@ approximated on the Albert state.
   at density 1/32. The [two-layer study](../../SSM-Models/pure_f4_delta_ssm_v1_3/LEAN_E6_RESULTS.md)
   confirms faster 4K prefill with 1.38% of Mamba-2's retained cache after
   repair. Decode takes 1.67x Mamba-2 time. Full E6 loses to scalar decay
-  and Mamba-2 on all three fresh text seeds. The long-training ladder
-  remains open.
+  and Mamba-2 on all three fresh text seeds. In the [transport-free
+  follow-up](../../SSM-Models/pure_f4_delta_ssm_v1_3/PROTECTED_RESULTS.md),
+  four working rows improve on scalar decay across the same seeds.
+  A separate copy path transfers to novel values under familiar keys.
+  The long-training ladder remains open.
 - Hybrid Memory v1.4/v1.4.5 is a separate active model workspace. Its G15A
   exact SM75/FP32 primary cohort passes across three seeds: full Spin `S`
   reaches 1.0 symmetry macro versus 0.2 for commuting `C` and 0.1 for `I` and

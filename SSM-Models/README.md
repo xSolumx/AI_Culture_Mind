@@ -211,6 +211,9 @@
 > [current model inventory](MODEL_STATUS.md).
 
 > **2026-12-18 Pure Exceptional Delta SSM v1.3.2.**
+> The [follow-up architecture tests](pure_f4_delta_ssm_v1_3/PROTECTED_RESULTS.md)
+> put the compact four-row model at 2.5982 validation bits/byte and 5,760
+> cache bytes. A separate pointer model learns 4K overwrite for known keys.
 > The [two-layer cohort, 4K probes and storage correction](pure_f4_delta_ssm_v1_3/LEAN_E6_RESULTS.md)
 > separate the effect of scalar decay from the E6 action. Decay alone
 > wins all three local comparisons. Mamba-2 leads all three seeds.
