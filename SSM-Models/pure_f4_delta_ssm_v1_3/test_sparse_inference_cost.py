@@ -1,6 +1,17 @@
 from __future__ import annotations
 
-from .benchmark_sparse_inference_cost import _verdict
+import pytest
+import torch
+
+from .benchmark_sparse_inference_cost import _cache_sizes, _verdict
+
+
+def test_cache_sizes_include_hidden_storage_and_deduplicate_views() -> None:
+    base = torch.zeros(4096, dtype=torch.float32)
+    other = torch.zeros(5, dtype=torch.float32)
+    assert _cache_sizes([base[:2], base[-3:], other]) == (40, 4101 * 4)
+    with pytest.raises(ValueError, match="empty"):
+        _cache_sizes([])
 
 
 def _arm(milliseconds: float, cache_bytes: int, parameters: int) -> dict[str, object]:

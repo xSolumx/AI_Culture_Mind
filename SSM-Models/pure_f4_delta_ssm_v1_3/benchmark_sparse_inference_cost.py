@@ -9,6 +9,7 @@ import os
 import platform
 import subprocess
 import sys
+from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
 
@@ -33,19 +34,27 @@ VARIANTS = (
 )
 
 
-def _candidate_cache_bytes(states: list[ExceptionalDeltaState]) -> int:
-    return sum(
-        _tensor_bytes(state.memory) + _tensor_bytes(state.convolution)
-        for state in states
-    )
+def _cache_sizes(tensors: Iterable[torch.Tensor]) -> tuple[int, int]:
+    """Return payload and unique retained storage, including parent views."""
+    logical = 0
+    retained = {}
+    for tensor in tensors:
+        logical += _tensor_bytes(tensor)
+        storage = tensor.untyped_storage()
+        retained[(tensor.device, storage.data_ptr())] = storage.nbytes()
+    if not logical or not sum(retained.values()):
+        raise ValueError("empty inference cache")
+    return logical, sum(retained.values())
 
 
-def _mamba_cache_bytes(inference_params) -> int:
-    return sum(
-        _tensor_bytes(tensor)
-        for cache in inference_params.key_value_memory_dict.values()
-        for tensor in cache
-    )
+def _cache_tensors(states, inference_params):
+    if states is not None:
+        for state in states:
+            yield state.memory
+            yield state.convolution
+    else:
+        for cache in inference_params.key_value_memory_dict.values():
+            yield from cache
 
 
 def _run_child(args: argparse.Namespace) -> dict[str, object]:
@@ -124,7 +133,7 @@ def _run_child(args: argparse.Namespace) -> dict[str, object]:
             states = result["states"]
             if not all(isinstance(state, ExceptionalDeltaState) for state in states):
                 raise AssertionError("candidate did not return complete recurrent states")
-            cache_bytes = _candidate_cache_bytes(states)
+            del result  # release prefix logits before measuring decode memory
             inference_params = None
         elif isinstance(model, OfficialMamba2LM):
             from mamba_ssm.utils.generation import InferenceParams
@@ -142,13 +151,13 @@ def _run_child(args: argparse.Namespace) -> dict[str, object]:
             cache_prefill_end.record()
             inference_params.seqlen_offset = args.prefix_length
             states = None
-            cache_bytes = _mamba_cache_bytes(inference_params)
         else:
             raise TypeError("unsupported inference model")
         torch.cuda.synchronize()
         cache_prefill_ms = float(
             cache_prefill_start.elapsed_time(cache_prefill_end)
         )
+        logical_bytes, prefill_bytes = _cache_sizes(_cache_tensors(states, inference_params))
 
         torch.cuda.empty_cache()
         torch.cuda.synchronize()
@@ -163,8 +172,7 @@ def _run_child(args: argparse.Namespace) -> dict[str, object]:
             end = torch.cuda.Event(enable_timing=True)
             start.record()
             if isinstance(model, ExceptionalDeltaLM):
-                result = model(token, states=states)
-                states = result["states"]
+                states = model(token, states=states)["states"]
             else:
                 model(token, inference_params=inference_params)
                 inference_params.seqlen_offset += 1
@@ -178,6 +186,9 @@ def _run_child(args: argparse.Namespace) -> dict[str, object]:
             for start, end in zip(decode_starts, decode_ends, strict=True)
         ]
         peak_decode = int(torch.cuda.max_memory_allocated())
+        decode_logical, decode_bytes = _cache_sizes(_cache_tensors(states, inference_params))
+        if logical_bytes != decode_logical:
+            raise RuntimeError("logical cache size changed during decode")
 
     return {
         "variant": args.child_variant,
@@ -193,7 +204,10 @@ def _run_child(args: argparse.Namespace) -> dict[str, object]:
         "decode_tokens_per_second": (
             args.batch_size * 1000.0 / _timing_summary(decode_samples_ms)["median_ms"]
         ),
-        "cache_bytes": cache_bytes,
+        "logical_cache_bytes": logical_bytes,
+        "retained_after_prefill_bytes": prefill_bytes,
+        "retained_after_decode_bytes": decode_bytes,
+        "cache_bytes": max(prefill_bytes, decode_bytes),
         "allocated_before_decode": allocated_before_decode,
         "peak_decode_allocated_bytes": peak_decode,
         "incremental_decode_peak_bytes": peak_decode - allocated_before_decode,
@@ -403,7 +417,8 @@ def _run_parent(args: argparse.Namespace) -> dict[str, object]:
             "could not identify the official mamba_ssm package"
         ) from error
     return {
-        "schema_version": 1,
+        "schema_version": 2,
+        "cache_metric": "max unique tensor storage bytes after prefill and after decode",
         "experiment": "SM75 bulk prefill and true cached one-token decode",
         "status": "systems qualification; not model-quality evidence",
         "config": {

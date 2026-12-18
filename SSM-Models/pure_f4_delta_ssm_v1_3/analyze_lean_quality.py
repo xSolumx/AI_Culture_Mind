@@ -77,7 +77,9 @@ def score_check(expected: float, actual: float) -> None:
 def evaluate(row: dict, config: TrainingConfig, validation: list) -> dict:
     """Hold event coordinates fixed even if changing block 1 changes block 2."""
     weights = load_weights(row, config)
-    arms = (FULL, DECAY, DEAD) if row["name"] == FULL else (row["name"],)
+    arms = {FULL: (FULL, DECAY, DEAD), DECAY: (DECAY, DEAD)}.get(
+        row["name"], (row["name"],)
+    )
     models = {}
     for arm in arms:
         model = _build_model(arm, config)
@@ -88,12 +90,12 @@ def evaluate(row: dict, config: TrainingConfig, validation: list) -> dict:
     coordinates = {}
     multipliers = [[] for _ in range(config.layers)]
     with ExitStack() as stack:
-        if FULL in models:
-            for i, block in enumerate(models[FULL].blocks):
+        if len(arms) > 1:
+            for i, block in enumerate(models[arms[0]].blocks):
                 def capture(module, inputs, output, index=i):
                     coordinates[index] = output
                 stack.enter_context(block.action_controller.register_forward_hook(capture))
-                for arm in (DECAY, DEAD):
+                for arm in arms[1:]:
                     controller = models[arm].blocks[i].action_controller
                     stack.enter_context(controller.register_forward_hook(
                         lambda module, inputs, output, index=i: coordinates[index]
@@ -102,14 +104,14 @@ def evaluate(row: dict, config: TrainingConfig, validation: list) -> dict:
             coordinates.clear()
             x, y = inputs.cuda(), targets.cuda()
             logits = {arm: model(x)["logits"] for arm, model in models.items()}
-            if FULL in models:
-                for i, block in enumerate(models[FULL].blocks):
+            if len(arms) > 1:
+                for i, block in enumerate(models[arms[0]].blocks):
                     theta = coordinates[i] * block.config.action_coordinate_scale
                     bound = block.action.log_operator_norm_bound(theta)
                     multipliers[i].append(torch.exp(-bound).flatten())
-                first = models[FULL].config.action_event_stride - 1
-                for arm in (DECAY, DEAD):
-                    torch.testing.assert_close(logits[arm][:, :first], logits[FULL][:, :first],
+                first = models[arms[0]].config.action_event_stride - 1
+                for arm in arms[1:]:
+                    torch.testing.assert_close(logits[arm][:, :first], logits[arms[0]][:, :first],
                                                rtol=0, atol=0)
             for arm, prediction in logits.items():
                 totals[arm] += float(F.cross_entropy(
@@ -119,7 +121,7 @@ def evaluate(row: dict, config: TrainingConfig, validation: list) -> dict:
     bpb = {key: total / token_count / math.log(2.0) for key, total in totals.items()}
     score_check(row["final_bits_per_byte"], bpb[row["name"]])
     result = dict(bpb=bpb, validation_targets=token_count)
-    if FULL in models:
+    if len(arms) > 1:
         result["mean_event_multiplier_by_layer"] = [
             float(torch.cat(values).double().mean()) for values in multipliers
         ]
@@ -140,7 +142,7 @@ def analyze(directory: Path) -> dict:
     start = revision()
     meta = None
     cells = []
-    trained, fixed, historical = {}, {}, {}
+    trained, fixed, historical, decay_only = {}, {}, {}, {}
     for seed in SEEDS:
         config = configuration(seed, FULL)
         target_hash = target_digest(config, train)
@@ -166,6 +168,8 @@ def analyze(directory: Path) -> dict:
             trained[seed][arm] = row["final_bits_per_byte"]
             if arm == FULL:
                 fixed[seed] = result["bpb"]
+            if arm == DECAY:
+                decay_only[seed] = result["bpb"]
             cells.append(dict(config=asdict(cfg), row=row, replay=result,
                               input=path.name, input_sha256=_file_sha256(path)))
         check_pair(rows)
@@ -194,6 +198,7 @@ def analyze(directory: Path) -> dict:
                           for arm in ARMS},
         verdict=verdict(trained),
         lean_fixed_weight_diagnostic=replay_summary(fixed),
+        exploratory_trained_decay_minus_disabled=compare(decay_only, DECAY, DEAD),
         august_fixed_weight_diagnostic=replay_summary(historical),
         august_checkpoints=august,
     )
