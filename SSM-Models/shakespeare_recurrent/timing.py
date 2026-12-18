@@ -89,13 +89,14 @@ def benchmark(model, data, policy=None):
     return result
 
 
-def run(base, output):
+def run(base, output, repeat=False):
     quality = json.loads((output / "quality.json").read_text())
     data, sha = tiny_shakespeare_bytes("validation", offline=True)
     rows = {}
     for i, seed in enumerate(SEEDS):
         names = sorted(quality["means"])
-        for arm in names[i:] + names[:i]:
+        order = names[i:] + names[:i]
+        for arm in order[::-1] if repeat else order:
             model, r = student(base, output, arm, seed)
             name = f"{arm}_{seed}"
             if (
@@ -104,7 +105,7 @@ def run(base, output):
                 or r["validation_sha256"] != sha
             ):
                 raise ValueError("different checkpoint or validation corpus")
-            for copy in (False, True):
+            for copy in (True, False) if repeat else (False, True):
                 policy = policy_for(base, output, arm, seed) if copy else None
                 row = (
                     measure(model, data, fused=arm == "duet", policy=policy)
@@ -122,7 +123,7 @@ def run(base, output):
                     flush=True,
                 )
     write_json(
-        output / "speed.json",
+        output / ("speed_repeat.json" if repeat else "speed.json"),
         {"environment": environment(), "validation_sha256": sha, "rows": rows},
     )
 
@@ -131,5 +132,10 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("base", type=Path)
     p.add_argument("output", type=Path)
+    p.add_argument(
+        "--repeat",
+        action="store_true",
+        help="reverse model and selector order within each seed",
+    )
     a = p.parse_args()
-    run(a.base, a.output)
+    run(a.base, a.output, a.repeat)

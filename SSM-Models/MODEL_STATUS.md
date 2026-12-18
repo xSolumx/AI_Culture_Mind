@@ -1,7 +1,7 @@
 # State-space model status
 
 **Research author:** Hayden Austin
-**Last reconciled:** 2026-08-25
+**Last reconciled:** 2026-12-19
 
 This is the maintained model inventory for `AI_Culture_Mind`. It distinguishes
 an implementation from a trained checkpoint, a bounded experiment, a
@@ -24,6 +24,8 @@ controlling evidence for their exact numbers.
 
 | Family | Status | Checkpoint / training evidence | Current conclusion |
 |---|---|---|---|
+| [Recurrent Tiny Shakespeare](shakespeare_recurrent/README.md) | Experimental language model | [Matched Shakespeare targets and SM75 latency](shakespeare_recurrent/RESULTS.md) | Two LSTM layers and one local attention block reach 2.1921 test bits/byte, ahead of Duet and teacher-matched Mamba-3 on three seeds. The [6,000-step schedule](shakespeare_recurrent/EXTENDED.md) doubles student training and reaches 2.1771. |
+| [Address discovery](memory_structure/README.md) | Synthetic experiment | [Learned equivalences](memory_structure/RESULTS.md) and [path transfer](memory_structure/PATH_RESULTS.md) | The supplied compiler and loop enable exact traversal after training on single reads. No reliable three-view benefit on Shakespeare. |
 | [Pure Rotor v2.1](pure_rotor_ssm/CONTRACT.md) | Maintained canonical `Cl(3,0)` family | Versioned checkpoint and five-seed [transport ablation](experiments/PURE_V2_1_TRANSPORT_ABLATION_RESULTS.md) | Rotor actions are causally active and improve state-matched prediction over identity, but lose the registered memory and measured-compute gates; quaternion and fixed complex phases are stronger simple structured controls in important views |
 | [Pure Spin(8) v1.1](pure_spin8_ssm/CONTRACT.md) | Maintained task-bounded Spin(8) family | Frozen supplied, latent-token, continuous-observation, endpoint-only, calibration, and compiler cohorts | Strong exact/synthetic center-sensitive tracking and shared-action transfer; no natural-language, generic retrieval, or matched modern-SSM superiority |
 | [Pure Spin v1.2](pure_spin_ssm_v1_2/README.md) | Implemented frontier model with current CUDA backend | Current tests/backends plus [frontier training result](pure_spin_ssm_v1_2/FRONTIER_TRAINING_RESULTS.md) | Fused Mamba-2 wins all three matched Tiny Shakespeare quality seeds, 2.4942 versus 2.7477 mean bpb; low-level throughput ordering is unresolved at observed repeatability |

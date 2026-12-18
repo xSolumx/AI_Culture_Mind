@@ -53,6 +53,8 @@ The maintained model inventory and its exact evidence links are in
 
 | Family | Current status | Supported conclusion |
 |---|---|---|
+| [Recurrent Tiny Shakespeare](SSM-Models/shakespeare_recurrent/README.md) | Independent recurrent language model | [Three-seed test](SSM-Models/shakespeare_recurrent/RESULTS.md) reached 2.1921 bits/byte at 256 bytes against 2.2276 for Duet and 2.2254 for Mamba-3 with the same teachers and targets. Greedy decoding was faster on SM75. |
+| [Learned memory addresses](SSM-Models/memory_structure/README.md) | Synthetic retrieval experiment | [Local read supervision](SSM-Models/memory_structure/PATH_RESULTS.md) enabled exact compiled traversal on new maps. [Spin versus one view](SSM-Models/memory_structure/RESULTS.md#what-to-take-from-shakespeare) gave no reliable advantage for prose. |
 | Pure Rotor v2.1 | Maintained | Exact bounded affine rotor recurrence and reproducible checkpoints; rotor transport was active but lost the registered memory and measured-compute gates, and simpler structured transports were competitive or better |
 | Pure Spin(8) v1.1 | Maintained, task-bounded | Strong supplied/latent/continuous synthetic Spin(8) tracking and exact center-sensitive mechanisms; no natural-language or generic modern-SSM superiority |
 | Pure Spin v1.2 | Implemented frontier model | Current CUDA contracts pass, but fused Mamba-2 wins all three matched Tiny Shakespeare quality seeds; throughput ordering is unresolved at local measurement precision |

@@ -2,7 +2,7 @@
 
 **Research author:** Hayden Austin
 
-**Last reconciled:** 2026-08-25
+**Last reconciled:** 2026-12-19
 
 ## Scope
 
@@ -49,6 +49,14 @@ representation.
   three seeds and 8/16/32-write evaluation. Joint end-to-end retrieval still
   fails its robust gate, localizing the remaining defect to co-adaptation or
   recurrent optimization rather than final address classification.
+
+### Address discovery and language transfer, 19 December
+
+The [address study](../../SSM-Models/memory_structure/RESULTS.md) learns from query answers with supplied record boundaries. In the [matched missing-answer experiment](../../SSM-Models/memory_structure/PATH_RESULTS.md), both rotation representations recovered all nine systems with mixed supervision. Training on successful reads alone yielded zero complete three-view systems and eight single-view systems. The supplied compiler, explicit memory and loop are essential qualifications.
+
+The [Shakespeare test of copy context](../../SSM-Models/memory_structure/RESULTS.md#what-to-take-from-shakespeare) gave no reason to prefer three views. A [separate language study](../../SSM-Models/shakespeare_recurrent/RESULTS.md) measures the effects of recurrent context, local attention, distillation and suffix retrieval against the existing Duet and Mamba-3 models.
+
+The recurrent model won all three matched-target test comparisons against both references. On [identical 53,248-byte targets](../../SSM-Models/shakespeare_recurrent/artifacts/context.json), extending just the suffix history recovered about 85% of the gain from extending both the model and retrieval reset intervals from 256 to 4,096. This does not establish reliable recall at a specified distance.
 
 ### Current hybrid-memory boundary
 
