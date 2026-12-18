@@ -54,3 +54,20 @@ def test_independent_blocks_have_their_own_cache_and_gradients(depth):
         state = model(x[:, :8], cache=True)["state"]
         y = torch.cat([model.step(t, state) for t in x[:, 8:-1].split(1, 1)], 1)
         torch.testing.assert_close(y, result["logits"][:, 8:], rtol=2e-5, atol=2e-6)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available() or torch.cuda.get_device_capability() != (7, 5),
+                    reason="requires native SM75")
+@pytest.mark.parametrize("arm,depth", [("independent", 3), ("future", 2), ("student", 2)])
+@torch.inference_mode()
+def test_graph_with_unaligned_prefix_and_multiple_ring_wraps(arm, depth):
+    from .trefoil_decode import Decoder
+    from .trefoil_train import make
+    torch.manual_seed(11)
+    model = make(arm).cuda().eval()
+    ids = torch.randint(256, (1, 513), device="cuda")
+    reference = model(ids, passes=depth)["logits"]
+    decoder = Decoder(model, ids[:, :149], passes=depth, fused=True)
+    torch.testing.assert_close(decoder.initial, reference[:, 148:149], atol=2e-5, rtol=2e-5)
+    outputs = [decoder.step(x).clone() for x in ids[:, 149:].split(1, 1)]
+    torch.testing.assert_close(torch.cat(outputs, 1), reference[:, 149:], atol=2e-5, rtol=2e-5)

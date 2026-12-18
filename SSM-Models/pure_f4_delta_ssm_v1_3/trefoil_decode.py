@@ -44,7 +44,7 @@ def prefill(model, prefix, passes=None):
 class Decoder:
     """Captures a single step with fixed addresses. Output is overwritten on replay."""
 
-    def __init__(self, model, prefix, passes=None):
+    def __init__(self, model, prefix, passes=None, *, fused=False):
         if (model.training or not torch.is_inference_mode_enabled() or not prefix.is_cuda
                 or prefix.ndim != 2 or prefix.dtype != torch.long or prefix.size(1) < 1
                 or torch.cuda.get_device_capability(prefix.device) != (7, 5)):
@@ -54,6 +54,14 @@ class Decoder:
         self.model = model
         self.token = prefix[:, -1:].clone()
         logits, self.state, self.tensors = prefill(model, prefix, passes)
+        self.fast = None
+        if fused:
+            if not isinstance(model, Trefoil):
+                raise ValueError("fused kernels require Trefoil")
+            from .trefoil_fast import FastStep
+            self.fast = FastStep(model, prefix, self.state)
+            self.tensors = self.fast.tensors
+            self.state = None
         self.initial = logits[:, -1:].clone()
         snapshot = [t.clone() for t in self.tensors]
         side = torch.cuda.Stream(device=prefix.device)
@@ -69,6 +77,8 @@ class Decoder:
             tensor.copy_(saved)
 
     def _step(self):
+        if self.fast is not None:
+            return self.fast(self.token)
         if isinstance(self.model, Trefoil):
             return self.model.step(self.token, self.state)
         return step3(self.model, self.token, self.state)

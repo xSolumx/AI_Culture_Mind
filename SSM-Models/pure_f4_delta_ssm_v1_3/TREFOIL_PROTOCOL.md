@@ -44,3 +44,28 @@ an extra teacher run and an extra forward pass per update. Compare the
 independent model and Mamba-3 on fresh seeds 3119 and 3137 as well as
 3109. Retain Duet as a faster alternative. Report all three arms on all
 three seeds, regardless of the student outcome. No test-driven tuning.
+
+## Student confirmation
+
+Student 3109 reached 1.98260 on validation. Freeze this as the deployment
+candidate. Repeat the identical recipe for 3119 and 3137 with the respective
+teachers. Report all arms. Add a separate seed 3109 Mamba-3 run using 6,000
+steps and a single extended schedule to match the total number of supervised
+targets in teacher plus student training. This still excludes the extra
+teacher forward passes. Report the single run separately.
+
+Time cached prediction on 128 consecutive validation bytes after a 128-byte
+prefix. Compare both plain and fused local graphs to the upstream Triton
+SISO step. Record top-1 disagreements, logit differences and traced loss
+against full forwards. The upstream SISO step internally casts the final
+state-query product to bfloat16. Report its drift explicitly. Measure
+prefill separately with cache creation and no graph capture. All training
+and primary text scores use full sequence forwards.
+
+## Dynamic keys
+
+After freezing the student, calibrate the existing six-order selector on
+98,304 training targets per seed. Exclude synthetic examples. Evaluate
+the change on validation at 256 and 4096 bytes, with no adaptation. Leave
+the selector out of the primary test and the fast decoder. This checks
+whether the earlier lookup gains transfer to a stronger language model.
