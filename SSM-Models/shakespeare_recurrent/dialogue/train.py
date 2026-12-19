@@ -49,7 +49,14 @@ def load_key(folder, seed, kind="learned"):
         or row["seed"] != seed
     ):
         raise ValueError("wrong key checkpoint")
-    key = KeyMemory(kind == "fixed")
+    if kind == "error":
+        from .errors import ErrorMemory
+
+        key = ErrorMemory()
+        if row["parent_sha256"] != _file_sha256(folder / f"learned_{seed}.pt"):
+            raise ValueError("wrong pointer parent")
+    else:
+        key = KeyMemory(kind == "fixed")
     key.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
     return key.cuda().eval(), row
 

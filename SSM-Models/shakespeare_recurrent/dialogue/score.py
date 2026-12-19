@@ -54,7 +54,7 @@ def summary(v):
 def predictions(pair, keys, x, start=0, details=False):
     model, policy = pair
     h, bare, base, match = encode(model, x, policy)
-    learned, fixed = keys
+    learned, fixed = keys[:2]
     scores = {
         "bare": bare[:, start:],
         "exact": base[:, start:],
@@ -63,6 +63,14 @@ def predictions(pair, keys, x, start=0, details=False):
     }
     full = learned.read(h, x, bare, base, start=start, details=details)
     scores["learned"] = full[0] if details else full
+    if len(keys) == 3:
+        prefix = learned.read(h, x, bare, base) if start else scores["learned"]
+        scores["error"] = keys[2].read(h, x, prefix, start=start)
+        scores["error_same"] = keys[2].read(h, x, prefix, start=start, mode="same")
+        same_prefix = (
+            learned.read(h, x, bare, base, mode="same") if start else scores["same"]
+        )
+        scores["both_same"] = keys[2].read(h, x, same_prefix, start=start, mode="same")
     return scores, match, full[1] if details else None
 
 
@@ -153,7 +161,7 @@ def replies(pair, keys, data):
     return {"metrics": metrics, "cases": rows}
 
 
-def run(root, folder, split, seeds):
+def run(root, folder, split, seeds, errors=False):
     data, sha = tiny_shakespeare_bytes(split, offline=True)
     records = []
     for seed in seeds:
@@ -169,6 +177,10 @@ def run(root, folder, split, seeds):
             raise ValueError("key training mismatch")
         pair, keys = (model, policy), (learned, fixed)
         result = {"seed": seed, "training": [a, b]}
+        if errors:
+            error, c = load_key(folder, seed, "error")
+            keys = (*keys, error)
+            result["training"].append(c)
         for length in (4096, 256):
             row = language(pair, keys, data, length)
             result[str(length)] = row
@@ -190,7 +202,7 @@ def run(root, folder, split, seeds):
         print(seed, result["replies"]["metrics"], flush=True)
         records.append(result)
     write_json(
-        folder / f"{split}.json",
+        folder / (split + ("_errors" if errors else "") + ".json"),
         {"environment": environment(), "split": split, "sha256": sha, "rows": records},
     )
 
@@ -200,5 +212,6 @@ if __name__ == "__main__":
     p.add_argument("root", type=Path)
     p.add_argument("folder", type=Path)
     p.add_argument("split", choices=("validation", "test"))
+    p.add_argument("--errors", action="store_true")
     a = p.parse_args()
-    run(a.root, a.folder, a.split, SEEDS)
+    run(a.root, a.folder, a.split, SEEDS, a.errors)
