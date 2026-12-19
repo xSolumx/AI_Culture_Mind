@@ -5,7 +5,7 @@ from dataclasses import replace
 import numpy as np
 import torch
 
-from .exchange import Exchange
+from .exchange import Exchange, third_parties
 from .speech import NEW, WINDOW, dataset
 from .state import Bind, accumulate
 from .stories import FORMS, VERBS, VOCAB, forks, lexicon, random_graph
@@ -111,3 +111,24 @@ def test_no_words_invariance():
     b.hits.fill_(1)
     b.words.zero_()
     torch.testing.assert_close(before, net(*b.inputs()))
+
+
+def test_third_party_must_be_visible_and_distinct():
+    ids = torch.tensor([[0, 1, 2, 1, 0, 3]])
+    seen = (ids[..., None] == torch.arange(5)).float()
+    names = torch.ones_like(seen)
+    third = third_parties(seen, names)
+    assert third[0, 0].sum() == 0
+    assert third[0, 1, 0] == 1
+    assert third[0, -1].tolist() == [0, 0.5, 0.5, 0, 0]
+    assert ((seen[:, 1:] + seen[:, :-1]) * third).sum() == 0
+    assert third[:, :, 3:].sum() == 0
+
+
+def test_disabled_route_and_absent_mentions_agree():
+    scene = [(b"ABC"[i % 3 : i % 3 + 1], b"here?") for i in range(22)]
+    b, _ = dataset([scene], {b"here": 2}, "cpu")
+    net = Exchange(3, 3, False, True, True).eval()
+    torch.testing.assert_close(
+        net(*b.inputs()), net(*b.inputs(), intervention="no_route")
+    )

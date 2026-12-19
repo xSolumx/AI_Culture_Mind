@@ -21,6 +21,20 @@ ARMS = {
     "no_words": (3, False),
 }
 INTERVENTIONS = ("reset", "reset_person", "reset_content", "rotate", "rotate_edges")
+EXTRA = {
+    "names_local": (0, False, True),
+    "names_three": (3, False, True),
+    "route_one": (1, False, True, True),
+    "route_three": (3, False, True, True),
+}
+
+
+def interventions(name):
+    if name == "three":
+        return INTERVENTIONS
+    if name == "route_three":
+        return ("no_route", "erase_names", "reset", "reset_content", "reset_person")
+    return ("erase_names",) if name in EXTRA else ()
 
 
 @torch.no_grad()
@@ -55,16 +69,16 @@ def score(net, dev, interventions):
     return results
 
 
-def train(folder, source):
+def train(folder, source, extra=False):
     env = environment()
     folder.mkdir(parents=True, exist_ok=True)
     training, dev, vocab, sha = load(source, "cuda")
     if not (folder / "vocab.json").exists():
         write_json(folder / "vocab.json", {k.decode(): v for k, v in vocab.items()})
     for seed in SEEDS:
-        for name, (hops, lexical) in ARMS.items():
+        for name, config in (EXTRA if extra else ARMS).items():
             _seed_all(seed)
-            model = Exchange(len(vocab) + 2, hops, lexical).cuda()
+            model = Exchange(len(vocab) + 2, *config).cuda()
             opt = torch.optim.AdamW(model.parameters(), lr=0.003, weight_decay=0.03)
             rng = torch.Generator(device="cuda").manual_seed(seed)
             curve = []
@@ -97,9 +111,7 @@ def train(folder, source):
                 "seconds": elapsed,
                 "sha256": save(folder, key, model),
             }
-            state["scores"] = score(
-                model, dev, INTERVENTIONS if name == "three" else ()
-            )
+            state["scores"] = score(model, dev, interventions(name))
             write_json(folder / (key + ".json"), state)
             rows = np.vstack([v["metrics"]["intact"] for v in state["scores"].values()])
             print(key, elapsed, curve[-1], rows.sum(0), flush=True)
@@ -109,5 +121,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("folder", type=Path)
     p.add_argument("source", type=Path)
+    p.add_argument("--extra", action="store_true")
     args = p.parse_args()
-    train(args.folder, args.source)
+    train(args.folder, args.source, args.extra)

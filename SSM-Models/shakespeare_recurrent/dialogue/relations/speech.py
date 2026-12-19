@@ -34,9 +34,13 @@ def scenes(folder: Path, name):
     raw = (folder / (name + ".html")).read_bytes()
     if name == "midsummer":
         raw = raw.replace(b"<A NAME=4.1.1>lying asleep.</A><br>", b"")
+    return split_scenes(raw, body, meta["scenes"])
+
+
+def split_scenes(raw, body, count):
     pieces = re.split(rb"(?i)(?=<h3>SCENE\b)", raw)[1:]
     blocks = [parse(part)[0] for part in pieces]
-    if len(blocks) != meta["scenes"] or b"".join(blocks) != body:
+    if len(blocks) != count or b"".join(blocks) != body:
         raise ValueError("scene boundaries")
     return [list(speeches(buf, True)) for buf in blocks], body
 

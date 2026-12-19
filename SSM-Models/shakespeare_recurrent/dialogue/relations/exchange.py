@@ -6,13 +6,24 @@ from torch import nn
 from .speech import NEW, WINDOW
 
 
+def third_parties(seen, hits):
+    # Rows are exchanges. Candidates must have spoken before this exchange.
+    other = hits[:, :-1] * (seen[:, :-1].cumsum(1) > 0)
+    other = other * (1 - seen[:, :-1]) * (1 - seen[:, 1:])
+    return other / other.sum(-1, keepdim=True).clamp_min(1)
+
+
 class Exchange(nn.Module):
-    def __init__(self, vocab, hops, lexical=True):
+    def __init__(self, vocab, hops, lexical=True, names=False, reroute=False):
         super().__init__()
         self.hops = hops
         self.lexical = lexical
         width = 16
-        self.words = nn.Embedding(vocab, width, padding_idx=0)
+        self.names = names
+        self.reroute = reroute
+        self.words = (
+            nn.Embedding(vocab, width, padding_idx=0) if lexical or not names else None
+        )
         self.local = nn.Sequential(
             nn.Linear(2 * WINDOW + 2 * width + 5, 48),
             nn.SiLU(),
@@ -30,6 +41,8 @@ class Exchange(nn.Module):
             self.adjust = nn.Sequential(
                 nn.Linear(width + 2, 24), nn.SiLU(), nn.Linear(24, 1)
             )
+            if reroute:
+                self.gate = nn.Linear(width, 1)
 
     def forward(self, speakers, words, prosody, hits, intervention="", trace=False):
         # No absolute identity or position embedding for candidates.
@@ -43,7 +56,8 @@ class Exchange(nn.Module):
                 / (words != 0).sum(2, keepdim=True).clamp_min(1).sqrt()
             )
         else:
-            emb = hits.new_zeros((*words.shape[:2], self.words.embedding_dim))
+            emb = hits.new_zeros((*words.shape[:2], 16))
+        if not (self.names or self.lexical) or intervention == "erase_names":
             hits = torch.zeros_like(hits)
         if intervention == "rotate":
             emb, hits = (
@@ -85,6 +99,10 @@ class Exchange(nn.Module):
         keys, values, bias = self.edge(
             torch.cat([prior, following, addressed, recency], 2)
         ).split([16, 16, 1], 2)
+        if self.reroute and intervention != "no_route":
+            other = third_parties(seen, hits)
+            mix = self.gate(values).sigmoid() * other.sum(-1, keepdim=True)
+            dst = (1 - mix) * dst + mix * other
         initial = torch.tanh(self.query(last))
         query = initial
         frontier = seen[:, -1]
