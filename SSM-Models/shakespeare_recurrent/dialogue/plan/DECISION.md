@@ -1,0 +1,7 @@
+# Before scoring the comedies
+
+All 12 fits finished on SM75. Use the 600-update final weights for every arm. Each had the same 79,664 trainable parameters and a matched sequence of 64-turn batches per seed. Body losses cover up to 96 bytes with full isolated targets for JEPA. Of 6,189 delimited training bodies, 6,179 had a complete preceding 512-byte window.
+
+On 421 validation replies per seed the base scored 1.98138 bits/byte. Byte-only one and three scored 1.97021 and 1.97027. JEPA one and three scored 1.97084 and 1.97122. The three-step JEPA mean cosine was 0.03708 vs 0.02426 with shifted predictions. Its shifted log loss rose by only 0.00053. This is weak conditioning. Keep the [original comparison](PLAN.md) with the bare logits primary. Transfer the identical unscaled residual to the calibrated trust distribution as a separate test. Swapping the plans alone within a pair will test how much the prediction depends on the right dialogue.
+
+Outside sources passed the 12-word overlap check. There are 82 strict and 960 speaker-only pairs. Use the same reply-length cap and two-way swaps as the parent evaluation. Do not adjust the training after viewing the results. For generation, separately evaluate candidate search using whole-reply agreement, including the same candidates scored without the plan. Explicitly label any decoding rules and report overlap. Use no play from the evaluation pool in the sampler's vocabulary or examples.
