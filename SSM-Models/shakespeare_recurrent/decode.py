@@ -31,7 +31,7 @@ def _cell(Input, Token, Gates, Hidden, Cell, Scale, Normalized, FIRST: tl.conste
 class Stream:
     """Capture after prefill. The logits buffer is overwritten on each replay."""
 
-    def __init__(self, m, prefix, policy=None):
+    def __init__(self, m, prefix, policy=None, *, retrieval=None):
         if (
             m.training
             or not torch.is_inference_mode_enabled()
@@ -48,7 +48,16 @@ class Stream:
                 "need one SM75 FP32 stream in eval and inference mode with at least 128 bytes"
             )
         self.model = m
-        out = m(prefix, cache=True)
+        self.retrieval = retrieval
+        if retrieval is None:
+            out = m(prefix, cache=True)
+        else:
+            if policy is None:
+                raise ValueError(
+                    "the retrieval readout requires the frozen suffix policy"
+                )
+            with retrieval.capture(m) as features:
+                out = m(prefix, cache=True)
         self.initial = out["logits"][:, -1:].clone()
         self.token = prefix[:, -1:].clone()
         self.h1, self.c1, self.h2, self.c2, k, v = out["state"]
@@ -69,7 +78,13 @@ class Stream:
             self.copy_step = CopyStep(policy, prefix)
             self.tensors.append(self.copy_step.history)
             match = discover(prefix, alternatives=True)[0]
-            self.initial = policy(out["logits"], match)[:, -1:].clone()
+            exact = policy(out["logits"], match)
+            self.initial = exact[:, -1:].clone()
+            if retrieval is not None:
+                self.initial = retrieval.prefill(
+                    prefix, features[0], out["logits"], exact
+                )
+                self.tensors.extend(retrieval.tensors)
         snapshot = [t.clone() for t in self.tensors]
         side = torch.cuda.Stream()
         side.wait_stream(torch.cuda.current_stream())
@@ -112,6 +127,8 @@ class Stream:
         _residual[(1,)](
             self.h1, self.h2, z, m.norm.weight, x, z, False, 192, 256, num_warps=1
         )
+        if self.retrieval is not None:
+            projected = self.retrieval.project(z)
         _attend[(6,)](m.qkv(z), self.k, self.v, m.freq, self.pos, a, 6, 3, 32, 128, 32)
         r = torch.empty_like(z)
         _residual[(1,)](
@@ -124,7 +141,12 @@ class Stream:
         )
         self.pos.add_(1)
         scores = F.linear(z, m.embedding.weight)
-        return scores if self.copy_step is None else self.copy_step(self.token, scores)
+        if self.copy_step is None:
+            return scores
+        exact = self.copy_step(self.token, scores)
+        if self.retrieval is not None:
+            return self.retrieval(self.token, self.pos, projected, scores, exact)
+        return exact
 
     def step(self, token):
         if (
