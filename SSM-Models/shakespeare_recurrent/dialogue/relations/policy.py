@@ -191,7 +191,7 @@ def restrict(g):
     return replace(g, form=np.where(g.form == g.verb % 2, 1 - g.form, g.form))
 
 
-def run(folder, holdout=False):
+def run(folder, holdout=False, operator=None):
     env = environment()
     text, sha = tiny_shakespeare_bytes("train", offline=True)
     book = lexicon(bytes(text.tolist()))
@@ -199,7 +199,12 @@ def run(folder, holdout=False):
     for seed in SEEDS:
         _seed_all(seed)
         rng = np.random.default_rng(seed)
-        model = Policy().cuda()
+        model = Policy()
+        if operator:
+            from .shared import Shared
+
+            model.bind = Shared(operator)
+        model = model.cuda()
         opt = torch.optim.AdamW(model.parameters(), lr=0.004)
         curve = []
         start = time.monotonic()
@@ -224,6 +229,8 @@ def run(folder, holdout=False):
                     ]
                 )
         name = f"holdout_{seed}" if holdout else f"policy_{seed}"
+        if operator:
+            name = f"{operator}_{seed}"
         meta = {
             "seed": seed,
             "environment": env,

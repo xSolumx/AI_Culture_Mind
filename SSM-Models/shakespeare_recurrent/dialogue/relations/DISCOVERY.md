@@ -1,0 +1,9 @@
+# Recover the order from observed predictions
+
+**Research author and maintainer** — Hayden Austin · 19 December 2026
+
+The [operator comparison](SHARED.md) showed that the unrestricted model fit all observed cases but missed every first instruction on the excluded phrases. Supplying the right cycle repaired them. The [local endpoint work](../../../memory_structure/PATH_RESULTS.md) suggests testing whether a small compiler can recover a consistent rule from what a model actually learned. [Analogical inference](https://proceedings.mlr.press/v70/liu17d.html) motivates sharing relations across addresses. This follow-up supplies the cyclic family alone.
+
+For each unrestricted checkpoint, obtain its top key and next verb on each of its twelve observed three-word forms. Group the phrases by their first and last words. Relabel the six channels in a random order. Enumerate all 60 distinct six-slot circular coordinates modulo global rotation and reversal. Require one common offset per wording for all its observed transitions. Accept only a unique consistent completion. Return ambiguity or conflict otherwise. No simulator paths, true instruction values or held-out model predictions may enter the compiler. As a diagnostic before fitting this code, the ideal simulator's observed table admitted one cycle. This makes it important to separate the task design from empirical recoverability.
+
+Replace only the predicted next-instruction distribution with the completed action applied to the same learned soft key. Reuse all binding, gate, role and address weights. Compare on the same paired forms and distinct-person walks. Verify invariance to random channel names, refusal on incomplete or conflicting evidence, and preservation of learned bindings. This is post-training discrete inference with a small supplied hypothesis class, without retraining.
