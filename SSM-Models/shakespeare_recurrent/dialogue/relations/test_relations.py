@@ -6,6 +6,7 @@ import numpy as np
 import torch
 
 from .exchange import Exchange, third_parties
+from .policy import Policy, edit, graphs, inputs, oracle
 from .speech import NEW, WINDOW, dataset
 from .state import Bind, accumulate
 from .stories import FORMS, VERBS, VOCAB, forks, lexicon, random_graph
@@ -132,3 +133,38 @@ def test_disabled_route_and_absent_mentions_agree():
     torch.testing.assert_close(
         net(*b.inputs()), net(*b.inputs(), intervention="no_route")
     )
+
+
+def test_next_verb_is_unobserved_and_counterfactuals_preserve_facts():
+    rng = np.random.default_rng(302)
+    a, b = edit(graphs(rng, 64, 7), rng)
+    x, y = oracle(a, 6), oracle(b, 6)
+    assert a.path.shape == (64, 1)
+    assert (x[:, 0, 0] == y[:, 0, 0]).all()
+    assert (x[:, 0, 1] != y[:, 0, 1]).all()
+    s, w = a.surface(book())
+    t, v = b.surface(book())
+    assert (s == t).all()
+    assert (np.sort(w, axis=1) == np.sort(v, axis=1)).all()
+    assert ((w != v).sum((1, 2)) == 2).all()
+    net = Policy()
+    args = inputs(a, book(), 6, "cpu")
+    out = net(*args)
+    assert out.shape == (64, 6, 7, 6)
+    assert (out.sum((-1, -2)) <= 1.00001).all()
+    for control in ("fixed", "shuffle"):
+        torch.testing.assert_close(
+            out[:, 0].sum(-1), net(*args, control=control)[:, 0].sum(-1)
+        )
+
+
+def test_oracle_matches_independent_dictionary():
+    g = graphs(np.random.default_rng(649), 12, 7)
+    truth = oracle(g, 8)
+    for i in range(len(g.start)):
+        events = zip(g.source[i], g.target[i], g.verb[i], g.form[i], strict=True)
+        table = {(s, k): (t, (k + f + 1) % 6) for s, t, k, f in events}
+        state = (g.start[i], g.path[i, 0])
+        for expected in truth[i]:
+            state = table[state]
+            assert tuple(expected) == state
