@@ -4,6 +4,8 @@
 
 [Results and research log](RESULTS.md) · [Protocol and prior work](PROTOCOL.md) · [Budget extension](EXTENDED.md) · [Preceding Duet study](../pure_f4_delta_ssm_v1_3/TREFOIL_RESULTS.md) · [Spin comparison](../memory_structure/RESULTS.md#what-to-take-from-shakespeare)
 
+The [dialogue sampler](dialogue/README.md) adds learned retrieval and optional speaker selection to the 6,000-step model. See the [reply tests, repetition failures and SM75 costs](dialogue/RESULTS.md) for comparisons with the exact suffix selector.
+
 ## Run a trained model
 
 In PowerShell from the repository root, the [launcher](sample.ps1) uses Ubuntu in WSL and the exported 3,000-step weights. The [sampler](sample.py) verifies the checkpoint and model source against its JSON report. Use `-Seed 3109`, `3119` or `3137` to select the training run and `-SampleSeed` to change the draw. Temperature zero uses greedy decoding. The first example runs the base network. The second adds the optional trained suffix selector.

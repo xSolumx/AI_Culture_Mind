@@ -6,6 +6,31 @@ import torch
 from .errors import ErrorMemory
 from .memory import KeyMemory
 from .score import contrasts
+from .turns import FEATURES, Director, candidates
+from .verify import verify
+
+
+def test_evidence():
+    verify()
+
+
+def test_recent_cast_and_open_option():
+    names, features = candidates([b"EARLY"] + [b"A", b"B"] * 4, b"You there?")
+    assert names == [None, b"B", b"A"]
+    assert features.shape == (3, len(FEATURES))
+    assert features[2, FEATURES.index("question_reply")] == 1
+
+
+def test_repeat_guard():
+    director = Director(b"", torch.zeros(len(FEATURES)), 11)
+    scores = torch.zeros(1, 1, 256)
+    for b in b"you are cold you are ":
+        director.append(b, False)
+    masked = director.guard(scores)
+    assert masked[0, 0].isneginf().nonzero().flatten().tolist() == [ord("C"), ord("c")]
+    assert scores.isfinite().all()
+    director.append(ord("A"), True)
+    assert director.guard(scores) is scores
 
 
 def test_no_future_and_different_ending():

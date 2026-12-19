@@ -58,6 +58,8 @@ The [Shakespeare test of copy context](../../SSM-Models/memory_structure/RESULTS
 
 The recurrent model won all three matched-target test comparisons against both references. On [identical 53,248-byte targets](../../SSM-Models/shakespeare_recurrent/artifacts/context.json), extending just the suffix history recovered about 85% of the gain from extending both the model and retrieval reset intervals from 256 to 4,096. This does not establish reliable recall at a specified distance.
 
+The [learned key study](../../SSM-Models/shakespeare_recurrent/dialogue/RESULTS.md) lets every earlier position in the active window vote for its observed successor. A second projection retrieves signed errors. Both help predict dialogue. Allowing different final bytes accounts for only 0.00208 of the 0.02244 bits/byte gain outside speaker labels. The [per-byte audit](../../SSM-Models/shakespeare_recurrent/dialogue/audit.py) shows where retrieval still hurts when none of the six suffix candidates is correct.
+
 ### Current hybrid-memory boundary
 
 - Hybrid Memory v1.4.5 is a validated small causal learner and a validated

@@ -41,7 +41,9 @@ def decoder(models, prefix, mode):
 
 
 @torch.inference_mode()
-def generate(models, prompt, length, mode, temperature=0.85, sample_seed=41):
+def generate(
+    models, prompt, length, mode, temperature=0.85, sample_seed=41, director=None
+):
     if (
         not prompt
         or not 0 <= length <= 65536
@@ -74,6 +76,9 @@ def generate(models, prompt, length, mode, temperature=0.85, sample_seed=41):
                 if mode == "error":
                     z = error.read(h, ids, z)
             z = z[:, -1:]
+        forced = None if director is None else director.select(z)
+        if director is not None and forced is None:
+            z = director.guard(z)
         if temperature == 0:
             token = z.argmax(-1)
         else:
@@ -81,6 +86,10 @@ def generate(models, prompt, length, mode, temperature=0.85, sample_seed=41):
             token = (prob / torch.empty_like(prob).exponential_(generator=rng)).argmax(
                 -1, keepdim=True
             )
+        if director is not None:
+            if forced is not None:
+                token = forced
+            director.append(int(token.item()), forced is not None)
         result.append(token)
         if stream is None:
             ids = torch.cat((ids, token), 1)
@@ -92,6 +101,11 @@ if __name__ == "__main__":
     p.add_argument("root", type=Path)
     p.add_argument("folder", type=Path)
     p.add_argument("--mode", choices=MODES, default="error")
+    p.add_argument(
+        "--dialogue",
+        action="store_true",
+        help="enable learned speaker selection and the trigram guard",
+    )
     p.add_argument("--prompt", default="JULIET:\n")
     p.add_argument("--prompt-base64", help=argparse.SUPPRESS)
     p.add_argument("--seed", type=int, choices=SEEDS, default=3109)
@@ -105,9 +119,16 @@ if __name__ == "__main__":
         else a.prompt.encode()
     )
     models = load_models(a.root, a.folder, a.seed)
+    guide = None
+    if a.dialogue:
+        from .turns import director
+
+        guide = director(a.folder, prompt, a.sample_seed)
     print(
         (
             prompt
-            + generate(models, prompt, a.length, a.mode, a.temperature, a.sample_seed)
+            + generate(
+                models, prompt, a.length, a.mode, a.temperature, a.sample_seed, guide
+            )
         ).decode(errors="replace")
     )

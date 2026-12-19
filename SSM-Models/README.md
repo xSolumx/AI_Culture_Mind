@@ -6,6 +6,8 @@
 
 **19 December 2026** · [Recurrent Tiny Shakespeare model and sampler](shakespeare_recurrent/README.md) · [SM75 results](shakespeare_recurrent/RESULTS.md) · [Learning finite addresses](memory_structure/RESULTS.md) · [Edited path tests](memory_structure/PATH_RESULTS.md)
 
+**Dialogue follow-up** · [Run the learned retrieval models](shakespeare_recurrent/dialogue/README.md) · [Reply discrimination, free generation and SM75 costs](shakespeare_recurrent/dialogue/RESULTS.md)
+
 > **Archive status.** This folder preserves the development lineage of the
 > selective rotor and triality experiments. Dated reports and preregistrations
 > state what was known when they were written; later results may supersede their
