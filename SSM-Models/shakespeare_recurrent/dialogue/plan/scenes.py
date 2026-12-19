@@ -9,6 +9,7 @@ from .development import PROMPTS
 from .sample import scene
 from .score import system
 from .search import Writer, training_lexicon
+from .word import load_word
 
 EXTRA = [
     ("QUEEN", "Who hath slain the king?", "GUARD"),
@@ -28,8 +29,9 @@ if __name__ == "__main__":
     models = system(root, keys, out, 3109)
     vocab = training_lexicon()
     openings = PROMPTS + [f"{a}:\n{line}\n\n{b}:\n" for a, line, b in EXTRA]
-    for mode in sys.argv[4:] or ("anchor", "neural", "edit"):
-        writer = Writer(models, vocab, mode=mode)
+    for mode in sys.argv[4:] or ("anchor", "neural", "restricted", "word"):
+        weights = load_word(out, 3109, "jepa3") if mode == "word" else None
+        writer = Writer(models, vocab, mode=mode, word=weights)
         results = []
         for i, prompt in enumerate(openings):
             rows = list(scene(writer, prompt.encode(), 4, 41, 384, 0.77))

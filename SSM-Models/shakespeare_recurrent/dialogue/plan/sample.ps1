@@ -2,13 +2,14 @@
 [CmdletBinding()]
 param(
     [string]$Prompt = "JULIET:`nWilt thou be gone? it is not yet near day.`n`nROMEO:`n",
-    [ValidateSet('anchor','neural','hybrid','edit')][string]$Mode = 'anchor',
+    [ValidateSet('anchor','neural','hybrid','restricted','word')][string]$Mode = 'anchor',
     [ValidateSet('jepa3','jepa1','byte3','byte1')][string]$Arm = 'jepa3',
     [ValidateSet(3109,3119,3137)][int]$Seed = 3109,
     [int]$SampleSeed = 41,
     [ValidateRange(1,32)][int]$Count = 4,
     [ValidateRange(8,1024)][int]$Batch = 384,
     [double]$Temperature = 0.77,
+    [switch]$Sources,
     [string]$Models = '/mnt/c/Users/HaydenLocal/Downloads/shakespeare-recurrent-sm75-2026-12-19',
     [string]$Python = '/home/local/.venvs/sm75-native-2026/bin/python'
 )
@@ -22,5 +23,6 @@ $arguments = @(
     '--sample-seed', $SampleSeed, '--count', $Count, '--batch', $Batch, '--encoded', $encoded,
     '--temperature', $Temperature.ToString([Globalization.CultureInfo]::InvariantCulture)
 )
+if ($Sources) { $arguments += '--sources' }
 & wsl.exe @arguments
 if ($LASTEXITCODE -ne 0) { throw "Dialogue generation failed with exit code $LASTEXITCODE" }

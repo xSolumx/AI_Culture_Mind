@@ -18,7 +18,6 @@ from .model import ARMS, WINDOW, contexts, pooled, transform
 WORDS = re.compile(rb"[a-z]+(?:'[a-z]+)*")
 STOPS = b".!?"
 PUNCT = b" ,\n.!?"
-LETTERS = b"abcdefghijklmnopqrstuvwxyz'"
 LIMIT = 96
 
 
@@ -233,14 +232,17 @@ def compatible(text, prior):
 
 
 class Writer:
-    def __init__(self, system, lexicon, arm="jepa3", *, mode="anchor"):
+    def __init__(self, system, lexicon, arm="jepa3", *, mode="anchor", word=None):
         from .bidirectional import train_tables
         from .edit import build
         from .phrases import index
 
-        if mode not in ("anchor", "neural", "hybrid", "first", "edit"):
+        if mode not in ("anchor", "neural", "hybrid", "first", "restricted", "word"):
             raise ValueError(mode)
-        self.edits = build(lexicon) if mode == "edit" else None
+        if (mode == "word") != (word is not None):
+            raise ValueError("missing or unexpected word decoder")
+        self.word = word
+        self.edits = build(lexicon) if mode == "restricted" else None
         self.mode = mode
         self.tables = train_tables(lexicon) if mode == "anchor" else None
         self.store = index(lexicon) if mode == "hybrid" else None
@@ -255,10 +257,16 @@ class Writer:
         prefix = prompt[-WINDOW:]
         (m, _, _, _), _, arms, stats = self.system
         plan = arms[self.arm](contexts(m, [prefix], stats), ARMS[self.arm][0])
-        options = proposals(
-            m, arms[self.arm], plan, prefix, self.table, batch, seed, temp
-        )
+        if self.word is not None:
+            from .word import propose
+
+            options = propose(self.word, prefix, plan, batch, seed, temp)
+        else:
+            options = proposals(
+                m, arms[self.arm], plan, prefix, self.table, batch, seed, temp
+            )
         raw = next(iter(options), b"")
+        from .edit import relevance
         from .phrases import admissible, bonus, focus, phrases
 
         source = {}
@@ -266,7 +274,6 @@ class Writer:
         edits = {}
         if self.edits is not None:
             from .edit import proposals as revise
-            from .edit import relevance
 
             edits = revise(self.lex, self.edits, prompt, batch)
             for line in edits:
@@ -318,18 +325,22 @@ class Writer:
                 shared += 0.55 * (plain - unconditioned[i][0])
                 if self.tables is not None:
                     shared -= penalties(self.lex, prompt, line)
-                if self.edits is not None:
+                if self.edits is not None or self.word is not None:
                     shared = (
                         0.066 * fluency
                         - 0.014 * size
                         + relevance(self.lex, prompt, line)
                     )
                     shared += 0.40 * (plain - unconditioned[i][0])
+                    if options[line] == -3:
+                        shared += 0.18 + edits[line]["bonus"]
             records.append(
                 {
                     "text": line.decode(),
                     "plain": plain + shared,
-                    "planned": planned + shared + 0.42 * cosine,
+                    "planned": planned
+                    + shared
+                    + (0.42 * cosine if ARMS[self.arm][1] else 0.0),
                     "cosine": cosine,
                     "lm": plain,
                     "conditioned": planned,

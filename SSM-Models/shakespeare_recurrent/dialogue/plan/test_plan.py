@@ -5,11 +5,45 @@ import torch
 
 from ...model import RecurrentLM
 from ..memory import capture
+from .edit import changes
 from .model import SPAN, Planner, examples, history, pooled
 from .phrases import admissible
 from .sample import scene
 from .score import index, metric
 from .search import Decode, Lexicon
+from .verify import verify
+from .word import START, Word, prefix
+
+
+def test_evidence():
+    verify()
+
+
+def test_restricted_edit_preserves_content_words():
+    lex = Lexicon(
+        b"Why, what wouldst thou do there before I juliet? I shall be gone. I must be gone."
+    )
+    assert b"I shall be gone." in list(changes(lex, b"I must be gone."))
+    assert not any(
+        b"juliet" in line
+        for line in changes(lex, b"Why, what wouldst thou do there before I come?")
+    )
+
+
+@torch.inference_mode()
+def test_word_prefix_and_plan_boundary():
+    x = prefix(b"FIRST:\nI know.\n\nNEXT:\n", {b"i": 4, b"know": 5, b".": 6})
+    assert x[-4:] == [4, 5, 6, START] and not any(x[:-4])
+    m = Word(9).eval()
+    z = torch.randn(1, 64)
+    data = torch.tensor([x + [6, 7]])
+    y, _ = m(data, z)
+    bare, _ = m(data, None)
+    torch.testing.assert_close(y[:, :-3], bare[:, :-3])
+    assert not torch.allclose(y[:, -3], bare[:, -3])
+    a, st = m(data[:, :-2], z)
+    b, _ = m(data[:, -2:], None, st)
+    torch.testing.assert_close(torch.cat((a, b), 1), y, atol=1e-5, rtol=1e-5)
 
 
 @pytest.mark.parametrize("width", [7, 126, 175])
