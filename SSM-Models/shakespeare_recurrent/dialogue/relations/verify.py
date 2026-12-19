@@ -32,7 +32,7 @@ def checksum(p):
 def verify(root, export):
     expected = {f"{arm}_{seed}" for arm in ARMS + SYNTH for seed in SEEDS}
     expected |= {f"more_{arm}_{seed}" for arm in ARMS for seed in SEEDS}
-    expected |= {"stress", "shared", "coverage", "vocab"}
+    expected |= {"stress", "shared", "coverage", "vocab", "discovery"}
     records = {}
     for line in (root / "SHA256SUMS").read_text().splitlines():
         digest, name = line.split()
@@ -167,6 +167,10 @@ def main():
             )
     for prefix in ("", "more_"):
         speech(data, prefix, args.detail)
+    for key, record in data["discovery"]["cases"].items():
+        print(
+            key, "completed", {k: v["joint_trace"] for k, v in record["cases"].items()}
+        )
 
 
 if __name__ == "__main__":

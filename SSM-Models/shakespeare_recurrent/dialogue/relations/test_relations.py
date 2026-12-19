@@ -3,8 +3,10 @@
 from dataclasses import replace
 
 import numpy as np
+import pytest
 import torch
 
+from .discover import Completed, complete
 from .exchange import Exchange, third_parties
 from .policy import Policy, edit, graphs, inputs, oracle
 from .shared import OPS, Shared
@@ -201,3 +203,35 @@ def test_shared_action_rotation_and_gradients():
                 assert torch.equal(offset[i], torch.arange(6).roll(i))
         elif op == "wrong":
             assert offset[0].tolist() != list(range(6))
+
+
+def test_recover_blind_order_or_refuse():
+    rng = np.random.default_rng(37)
+    for _ in range(20):
+        pi = rng.permutation(6)
+        edges = [
+            (f, pi[i], pi[(i + 1 + f) % 6])
+            for i in range(6)
+            for f in range(3)
+            if i % 2 != f
+        ]
+        rng.shuffle(edges)
+        table, _, _ = complete(edges)
+        for f in range(3):
+            assert (table[f, pi] == np.roll(pi, -1 - f)).all()
+    with pytest.raises(ValueError, match="found 0"):
+        complete([*edges, (2, pi[0], pi[0])])
+    with pytest.raises(ValueError, match="found 60"):
+        complete([(f, 0, 1) for f in range(3)])
+
+
+def test_completion_preserves_binding():
+    phrases = torch.tensor(book())
+    net = Shared("dense")
+    patterns = phrases[0, :][:, [0, 2]]
+    table = torch.arange(6).expand(3, -1)
+    new = Completed(net, patterns, table)
+    torch.testing.assert_close(net(phrases)[..., :11], new(phrases)[..., :11])
+    torch.testing.assert_close(
+        net(phrases)[..., 4:10].softmax(-1), new(phrases)[..., -6:].softmax(-1)
+    )
