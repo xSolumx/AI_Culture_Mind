@@ -12,6 +12,8 @@
 
 **Whole-turn prediction** · [Run the JEPA and recurrent refinement sampler](shakespeare_recurrent/dialogue/plan/README.md) · [Matched comedies, word decoder and full scene traces](shakespeare_recurrent/dialogue/plan/RESULTS.md)
 
+**Architecture audit** · [Replay the five-play controls](shakespeare_recurrent/dialogue/architecture/README.md) · [What the planner and retrieval each contribute](shakespeare_recurrent/dialogue/architecture/RESULTS.md)
+
 > **Archive status.** This folder preserves the development lineage of the
 > selective rotor and triality experiments. Dated reports and preregistrations
 > state what was known when they were written; later results may supersede their

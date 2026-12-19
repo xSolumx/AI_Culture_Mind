@@ -4,6 +4,8 @@
 
 **The planner learns some information about which speech comes next. Free generation still struggles to form grammatical sentences and keep track of who did what.** Three passes and a whole-turn prediction loss narrowly met the directional comparison on the outside plays. The effect is small, depends on weighting and did not carry consistently to Tiny Shakespeare. Keep this experimental.
 
+**Later evidence** · In the [five-play controlled comparison](../architecture/RESULTS.md), a shared plan matched or improved the byte loss, and the whole-reply assignment advantage weakened. The original 82 strict pairs had no reply crossing into the alternative history, although 29 pairs had at least one reply longer than the word-matched opening. In the broader 960, 41 full replies reached into the alternative history. The byte tests used short openings throughout. The follow-up excludes such pairs from all comparisons.
+
 ## What the model actually said
 
 A selected example from [16 development scenes](artifacts/scenes_restricted.json), with a supplied opening from Romeo and Juliet, supplied speaker names and three model-selected replies. Capitalization and punctuation are preserved.

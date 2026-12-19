@@ -64,6 +64,8 @@ The [selective retrieval experiment](../../SSM-Models/shakespeare_recurrent/dial
 
 The [whole-turn prediction study](../../SSM-Models/shakespeare_recurrent/dialogue/plan/RESULTS.md) compares one and three recurrent passes with and without a latent prediction loss. The [lexical audit](../../SSM-Models/shakespeare_recurrent/dialogue/plan/echo.py) identifies exchanges where copying words favors the wrong assignment. The [scene sampler](../../SSM-Models/shakespeare_recurrent/dialogue/plan/README.md) reports borrowing separately.
 
+The [architecture controls](../../SSM-Models/shakespeare_recurrent/dialogue/architecture/RESULTS.md) test constant plans, repeated prefix reads and conditioning the second LSTM. Simple overlap counts expose a shortcut even in the vocabulary-matched comparison. [Paired replay](../../SSM-Models/shakespeare_recurrent/dialogue/architecture/verify.py) keeps all seeds of each example together.
+
 ### Current hybrid-memory boundary
 
 - Hybrid Memory v1.4.5 is a validated small causal learner and a validated

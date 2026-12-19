@@ -10,6 +10,8 @@ The [selective retrieval study](dialogue/trust/RESULTS.md) tests a 19-parameter 
 
 The [whole-turn planner](dialogue/plan/README.md) compares one and three refinement passes. [Reply swaps and generated scenes](dialogue/plan/RESULTS.md) separate recognition, neural generation and edits of training sentences.
 
+The [architecture audit](dialogue/architecture/RESULTS.md) tests the same planner against a constant input, a changing memory query and direct conditioning inside the second LSTM. The previous sampler remains available.
+
 ## Run a trained model
 
 In PowerShell from the repository root, the [launcher](sample.ps1) uses Ubuntu in WSL and the exported 3,000-step weights. The [sampler](sample.py) verifies the checkpoint and model source against its JSON report. Use `-Seed 3109`, `3119` or `3137` to select the training run and `-SampleSeed` to change the draw. Temperature zero uses greedy decoding. The first example runs the base network. The second adds the optional trained suffix selector.

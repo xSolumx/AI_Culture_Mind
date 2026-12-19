@@ -36,7 +36,7 @@ def validate(export=None):
         if p.suffix != ".gz":
             b = b.replace(b"\r\n", b"\n")
         hashes.append(hashlib.sha256(b).hexdigest() + "  " + p.name)
-    check(hashes == expected and len(expected) == 6, "integrity")
+    check(hashes == expected and len(expected) == 9, "integrity")
     for seed in SEEDS:
         fit = read(ART, f"fit_{seed}")
         parent = read(ART.parents[1] / "plan" / "artifacts", f"train_{seed}")
@@ -78,6 +78,35 @@ def validate(export=None):
     data = read(ART, "audit")
     check(data["environment"]["compute_capability"] == [7, 5], "evaluation device")
     studies = data["studies"]
+    for seed in SEEDS:
+        state = read(ART, f"state_{seed}")
+        check(
+            state["seed"] == seed
+            and state["schedule_sha256"] == read(ART, f"fit_{seed}")["schedule_sha256"]
+            and state["drift"] < 1e-4
+            and state["environment"]["compute_capability"] == [7, 5],
+            "state control",
+        )
+        if export:
+            check(read(export, f"state_{seed}") == state, "state record")
+            for k, info in state["arms"].items():
+                check(
+                    hashlib.sha256(
+                        (export / f"state_{k}_{seed}.pt").read_bytes()
+                    ).hexdigest()
+                    == info["sha256"],
+                    "state weights",
+                )
+        for k, m in studies.items():
+            row = next(r for r in m["rows"] if r["seed"] == seed)
+            for group, results in state["scores"][k].items():
+                check(
+                    set(results) == {"bias", "conditioned", "wrong", "mean"},
+                    "state controls",
+                )
+                row[group]["language"].update(
+                    {"state_" + key: value for key, value in results.items()}
+                )
     cuts = read(ART, "regions")
     lex = read(ART, "lexical")
     check(set(cuts) == set(lex) == set(studies) and len(studies) == 5, "plays")
@@ -201,6 +230,8 @@ def report(data):
             ("jepa3", "constant"),
             ("jepa3", "mean"),
             ("jepa3_whole", "last_whole"),
+            ("state_conditioned", "state_bias"),
+            ("state_conditioned", "state_wrong"),
             ("adaptive", "fixed"),
             ("adaptive", "trust"),
             ("adaptive", "words_history"),

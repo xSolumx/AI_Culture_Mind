@@ -6,6 +6,8 @@
 
 The [planner](model.py) predicts a 64-dimensional representation of the next speech from the dialogue so far. It can refine that prediction three times before producing the first byte. The strongest short exchanges came from **editing training lines**. The freely composed replies are still unreliable. This is a separate research sampler. The existing [fast sampler](../sample.ps1) remains available.
 
+**Follow-up** · The [five-play architecture audit](../architecture/RESULTS.md) found that a constant plan matched the opening-loss gain. The data do not establish that three passes improve dialogue.
+
 ## Try an exchange on the RTX 2070 SUPER
 
 From PowerShell in the repository root, run the [WSL launcher](sample.ps1). The first command displays source lines and training overlap. The second and third generate candidates directly from learned models.
