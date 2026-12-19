@@ -4,7 +4,7 @@
 
 19 December 2026 · [Research log and measurements](RESULTS.md) · [Prior work and design](PLAN.md) · [Recurrent model](../README.md)
 
-The smallest useful deployment here is the **learned pointer**. It recovers most of the improvement over exact suffixes with 644,260 bytes of streaming state. The **error** variant gets the lowest test loss and uses 5,362,980 bytes. For generating a conversation, try the optional turn policy. It can choose speaker names explicitly and reduces word loops in the validation samples. Neither model reliably keeps a scene on topic.
+The **learned pointer** recovers most of the improvement over exact suffixes with 644,260 bytes of streaming state. The **error** variant had the lowest loss in the initial study and uses 5,362,980 bytes. The [selective retrieval follow-up](trust/README.md) adds `-Mode trust` using a separate calibration budget. It lowered whole-text loss but missed the [stricter dialogue criterion](trust/RESULTS.md). The optional turn policy can choose speaker names explicitly and reduces word loops in the validation samples. None of these modes reliably keeps a scene on topic.
 
 ## Run the trained models
 

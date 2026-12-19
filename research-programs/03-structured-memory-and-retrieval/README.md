@@ -60,6 +60,8 @@ The recurrent model won all three matched-target test comparisons against both r
 
 The [learned key study](../../SSM-Models/shakespeare_recurrent/dialogue/RESULTS.md) lets every earlier position in the active window vote for its observed successor. A second projection retrieves signed errors. Both help predict dialogue. Allowing different final bytes accounts for only 0.00208 of the 0.02244 bits/byte gain outside speaker labels. The [per-byte audit](../../SSM-Models/shakespeare_recurrent/dialogue/audit.py) shows where retrieval still hurts when none of the six suffix candidates is correct.
 
+The [selective retrieval experiment](../../SSM-Models/shakespeare_recurrent/dialogue/trust/RESULTS.md) tests whether differences among visible prediction distributions can identify those errors. After separate calibration, the gate recovered 69 of the 753 net top-byte losses on Tiny Shakespeare suffix misses. [Matched exchanges](../../SSM-Models/shakespeare_recurrent/dialogue/trust/plays.py) on three other plays showed a lower preference margin despite a higher win rate.
+
 ### Current hybrid-memory boundary
 
 - Hybrid Memory v1.4.5 is a validated small causal learner and a validated

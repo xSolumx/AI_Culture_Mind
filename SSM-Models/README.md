@@ -8,6 +8,8 @@
 
 **Dialogue follow-up** · [Run the learned retrieval models](shakespeare_recurrent/dialogue/README.md) · [Reply discrimination, free generation and SM75 costs](shakespeare_recurrent/dialogue/RESULTS.md)
 
+**Calibration** · [Selective retrieval sampler](shakespeare_recurrent/dialogue/trust/README.md) · [Word-matched exchanges in Hamlet, Macbeth and Othello](shakespeare_recurrent/dialogue/trust/RESULTS.md)
+
 > **Archive status.** This folder preserves the development lineage of the
 > selective rotor and triality experiments. Dated reports and preregistrations
 > state what was known when they were written; later results may supersede their

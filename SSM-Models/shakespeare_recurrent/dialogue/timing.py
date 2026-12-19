@@ -17,16 +17,20 @@ from .sample import MODES, decoder, load_models
 
 
 @torch.inference_mode()
-def measure(models, mode, data, n):
+def measure(models, mode, data, n, *, gate=None):
     model, policy, key, error = models
     tokens = data[: n + 129][None].cuda()
     inputs = tokens[:, :-1]
     h, bare, exact, _ = encode(model, inputs, policy)
     p = exact if mode == "exact" else key.read(h, inputs, bare, exact)
     z = error.read(h, inputs, p, start=n - 1) if mode == "error" else p[:, n - 1 :]
+    if gate is not None:
+        from .trust.gate import predict
+
+        z = predict(bare[:, n - 1 :], p[:, n - 1 :], z, gate)
     prefix = inputs[:, :n]
     steps = inputs[:, n:].split(1, 1)
-    stream = decoder(models, prefix, mode)
+    stream = decoder(models, prefix, mode, gate=gate)
     state = [t.clone() for t in stream.tensors]
 
     def reset():
@@ -47,7 +51,9 @@ def measure(models, mode, data, n):
         if mode != "exact":
             v = key.read(a, prefix, b, e)
             if mode == "error":
-                error.read(a, prefix, v)
+                corrected = error.read(a, prefix, v)
+                if gate is not None:
+                    predict(b[:, -1:], v[:, -1:], corrected[:, -1:], gate)
 
     actual = torch.cat([stream.initial] + [stream.step(t).clone() for t in steps], 1)
     torch.testing.assert_close(actual, z, atol=0.001, rtol=0.0003)

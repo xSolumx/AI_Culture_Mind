@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$Prompt = "ROMEO:`nI pray thee, speak to me.`n`nJULIET:`n",
-    [ValidateSet('exact','learned','error')][string]$Mode = 'error',
+    [ValidateSet('exact','learned','error','trust')][string]$Mode = 'error',
     [ValidateSet(3109,3119,3137)][int]$Seed = 3109,
     [int]$SampleSeed = 41,
     [ValidateRange(0,65536)][int]$Length = 384,
