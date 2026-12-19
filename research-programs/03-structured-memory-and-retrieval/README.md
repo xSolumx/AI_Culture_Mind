@@ -62,6 +62,8 @@ The [learned key study](../../SSM-Models/shakespeare_recurrent/dialogue/RESULTS.
 
 The [selective retrieval experiment](../../SSM-Models/shakespeare_recurrent/dialogue/trust/RESULTS.md) tests whether differences among visible prediction distributions can identify those errors. After separate calibration, the gate recovered 69 of the 753 net top-byte losses on Tiny Shakespeare suffix misses. [Matched exchanges](../../SSM-Models/shakespeare_recurrent/dialogue/trust/plays.py) on three other plays showed a lower preference margin despite a higher win rate.
 
+The [whole-turn prediction study](../../SSM-Models/shakespeare_recurrent/dialogue/plan/RESULTS.md) compares one and three recurrent passes with and without a latent prediction loss. The [lexical audit](../../SSM-Models/shakespeare_recurrent/dialogue/plan/echo.py) identifies exchanges where copying words favors the wrong assignment. The [scene sampler](../../SSM-Models/shakespeare_recurrent/dialogue/plan/README.md) reports borrowing separately.
+
 ### Current hybrid-memory boundary
 
 - Hybrid Memory v1.4.5 is a validated small causal learner and a validated

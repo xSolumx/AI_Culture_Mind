@@ -8,6 +8,8 @@ The [dialogue sampler](dialogue/README.md) adds learned retrieval and optional s
 
 The [selective retrieval study](dialogue/trust/RESULTS.md) tests a 19-parameter gate on Tiny Shakespeare and independently sourced Hamlet, Macbeth and Othello. The [optional sampler mode](dialogue/trust/README.md) uses calibration data from the historical validation split.
 
+The [whole-turn planner](dialogue/plan/README.md) compares one and three refinement passes. [Reply swaps and generated scenes](dialogue/plan/RESULTS.md) separate recognition, neural generation and edits of training sentences.
+
 ## Run a trained model
 
 In PowerShell from the repository root, the [launcher](sample.ps1) uses Ubuntu in WSL and the exported 3,000-step weights. The [sampler](sample.py) verifies the checkpoint and model source against its JSON report. Use `-Seed 3109`, `3119` or `3137` to select the training run and `-SampleSeed` to change the draw. Temperature zero uses greedy decoding. The first example runs the base network. The second adds the optional trained suffix selector.

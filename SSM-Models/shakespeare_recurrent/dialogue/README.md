@@ -6,6 +6,8 @@
 
 The **learned pointer** recovers most of the improvement over exact suffixes with 644,260 bytes of streaming state. The **error** variant had the lowest loss in the initial study and uses 5,362,980 bytes. The [selective retrieval follow-up](trust/README.md) adds `-Mode trust` using a separate calibration budget. It lowered whole-text loss but missed the [stricter dialogue criterion](trust/RESULTS.md). The optional turn policy can choose speaker names explicitly and reduces word loops in the validation samples. None of these modes reliably keeps a scene on topic.
 
+The [whole-turn follow-up](plan/README.md) trains a reply planner over the frozen recurrent network. Its [results and source audit](plan/RESULTS.md) cover three comedies, lexical distractors and separate tests of generated and edited replies.
+
 ## Run the trained models
 
 In PowerShell from the repository root, run the [WSL launcher](sample.ps1). The first command uses error correction and the explicit turn policy. The second leaves speaker names entirely to the pointer model. The third runs the prior suffix baseline.

@@ -10,6 +10,8 @@
 
 **Calibration** · [Selective retrieval sampler](shakespeare_recurrent/dialogue/trust/README.md) · [Word-matched exchanges in Hamlet, Macbeth and Othello](shakespeare_recurrent/dialogue/trust/RESULTS.md)
 
+**Whole-turn prediction** · [Run the JEPA and recurrent refinement sampler](shakespeare_recurrent/dialogue/plan/README.md) · [Matched comedies, word decoder and full scene traces](shakespeare_recurrent/dialogue/plan/RESULTS.md)
+
 > **Archive status.** This folder preserves the development lineage of the
 > selective rotor and triality experiments. Dated reports and preregistrations
 > state what was known when they were written; later results may supersede their

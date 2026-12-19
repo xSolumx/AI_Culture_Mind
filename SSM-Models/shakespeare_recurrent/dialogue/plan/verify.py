@@ -126,15 +126,30 @@ def verify(export=None):
     for mode in ("first", "hybrid", "anchor"):
         check(len(read(mode)["dev"]) == 6, "development")
     openings = [r["opening"] for r in read("scenes_neural")["scenes"]]
-    for mode in ("neural", "anchor", "edit", "restricted", "word"):
-        data = read("scenes_" + mode)
+    for mode in ("neural", "anchor", "edit", "restricted", "word", "fresh"):
+        data = read("fresh" if mode == "fresh" else "scenes_" + mode)
+        count = 8 if mode == "fresh" else 16
         check(
-            [r["opening"] for r in data["scenes"]] == openings and len(openings) == 16,
-            "prompts",
+            len(data["scenes"]) == count
+            and all(len(c["rows"]) == 4 for c in data["scenes"]),
+            "scenes",
         )
+        if mode == "fresh":
+            check(
+                all(
+                    r["opening"] not in openings and r["train_match"] < r["words"]
+                    for r in data["scenes"]
+                ),
+                "new openings",
+            )
+        else:
+            check([r["opening"] for r in data["scenes"]] == openings, "prompts")
         rows = [r for case in data["scenes"] for r in case["rows"]]
         check(
-            len(rows) == 64 and data["batch"] == 384 and data["seed"] == 3109,
+            data["batch"] == 384
+            and data["seed"] == 3109
+            and data["sample_seed"] == 41
+            and data["temperature"] == 0.77,
             "settings",
         )
         for row in rows:
@@ -145,7 +160,7 @@ def verify(export=None):
                     and 5 <= pick["words"] <= 14,
                     "overlap",
                 )
-                if pick["proposal"] == -3 and mode == "restricted":
+                if pick["proposal"] == -3 and data["mode"] == "restricted":
                     src = pick["prototype"]["source"].lower().split()
                     check(
                         sum(
