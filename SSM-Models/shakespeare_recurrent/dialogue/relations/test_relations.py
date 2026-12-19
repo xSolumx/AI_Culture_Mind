@@ -1,0 +1,113 @@
+"""Exact contracts for state, composition, causality, and the intervention controls."""
+
+from dataclasses import replace
+
+import numpy as np
+import torch
+
+from .exchange import Exchange
+from .speech import NEW, WINDOW, dataset
+from .state import Bind, accumulate
+from .stories import FORMS, VERBS, VOCAB, forks, lexicon, random_graph
+
+
+def book():
+    return lexicon("\n".join(p.format(v) for p in FORMS for v in VERBS).encode())
+
+
+def test_parallel_state_and_gradients():
+    torch.manual_seed(42)
+    w = torch.rand(2, 19, 15, dtype=torch.float64, requires_grad=True)
+    v = torch.rand(2, 19, 6, dtype=torch.float64, requires_grad=True)
+    state = torch.zeros(2, 15, 6, dtype=torch.float64)
+    state[..., -1] = 1
+    for s, y in zip(w.unbind(1), v.unbind(1), strict=True):
+        state = state * (1 - s[..., None]) + s[..., None] * y[:, None, :]
+    result = accumulate(w, v)
+    torch.testing.assert_close(result, state)
+    for a, b in zip(
+        torch.autograd.grad(result.square().sum(), (w, v)),
+        torch.autograd.grad(state.square().sum(), (w, v)),
+        strict=True,
+    ):
+        torch.testing.assert_close(a, b)
+
+
+def test_no_path_or_form_leakage_and_missing():
+    rng = np.random.default_rng(2)
+    a = random_graph(rng, 128, 7, 3)
+    assert not ((a.path[:, :-1] == 0) & (a.path[:, 1:] == 1)).any()
+    assert not ((a.verb < 2) & (a.form == 1)).any()
+    b = random_graph(rng, 128, 14, 6, True)
+    assert (b.path[:, :2] == [0, 1]).all()
+    assert ((b.verb < 2) & (b.form == 1)).any()
+    hit = b.truth() == b.cast
+    assert hit.any() and (hit[:, 1:] >= hit[:, :-1]).all()
+
+
+def test_paired_worlds():
+    rng = np.random.default_rng(701)
+    for cut in range(6):
+        a, b, c, d = forks(rng, 48, 6, cut)
+        assert np.all(a.truth()[:, :cut] == b.truth()[:, :cut])
+        assert np.all(a.truth()[:, cut:] != b.truth()[:, cut:])
+        assert (a.truth() == c.truth()).all() and (a.truth() == d.truth()).all()
+        x, u = a.surface(book())
+        y, v = b.surface(book())
+        assert (u == v).all() and (x[:, -1] == y[:, -1]).all()
+        assert (np.sort(x, axis=1) == np.sort(y, axis=1)).all()
+        assert ((x != y).sum(axis=(1, 2)) == 2).all()
+        assert (a.reverse().truth()[:, -1] != a.truth()[:, -1]).all()
+
+
+def test_permutation_equivariance_and_sink():
+    torch.manual_seed(91)
+    rng = np.random.default_rng(1)
+    a = random_graph(rng, 8, 7, 3)
+    permutation = rng.permutation(a.cast)
+    b = replace(
+        a,
+        start=permutation[a.start],
+        source=permutation[a.source],
+        target=permutation[a.target],
+    )
+    net = Bind(len(VOCAB), len(VERBS))
+    p = net(*a.inputs(book(), "cpu"))
+    q = net(*b.inputs(book(), "cpu"))
+    torch.testing.assert_close(p, q[:, :, np.append(permutation, a.cast)])
+    torch.testing.assert_close(p.sum(-1), torch.ones_like(p[..., 0]))
+    assert (p[:, 1:, -1] >= p[:, :-1, -1] - 1e-6).all()
+
+
+def test_invisible_target_and_no_scene_crossing():
+    scene = [(b"ABC"[i % 3 : i % 3 + 1], b"here?") for i in range(WINDOW)]
+    first, spans = dataset([scene, scene + [(b"D", b"hello!")]], {}, "cpu")
+    second, _ = dataset([scene + [(b"B", b"secret")]], {}, "cpu")
+    assert spans == [1] and first.answer.item() == NEW and second.answer.item() == 1
+    for a, b in zip(first.inputs(), second.inputs(), strict=True):
+        assert torch.equal(a, b)
+
+
+def test_reset_is_one_read_for_identical_weights():
+    torch.manual_seed(123)
+    scene = [(b"ABC"[i % 3 : i % 3 + 1], b"here?") for i in range(22)]
+    b, _ = dataset([scene], {b"here": 2}, "cpu")
+    net = Exchange(3, 3).eval()
+    single = Exchange(3, 1).eval()
+    single.load_state_dict(net.state_dict())
+    one = single(*b.inputs())
+    repeated, paths = net(*b.inputs(), intervention="reset", trace=True)
+    torch.testing.assert_close(one, repeated)
+    torch.testing.assert_close(paths, paths[:, :1].expand_as(paths))
+    assert torch.isneginf(one[:, 3:NEW]).all()
+    assert torch.isfinite(one[:, [0, 1, 2, NEW]]).all()
+
+
+def test_no_words_invariance():
+    scene = [(b"ABC"[i % 3 : i % 3 + 1], b"here?") for i in range(22)]
+    b, _ = dataset([scene], {b"here": 2}, "cpu")
+    net = Exchange(3, 3, False).eval()
+    before = net(*b.inputs())
+    b.hits.fill_(1)
+    b.words.zero_()
+    torch.testing.assert_close(before, net(*b.inputs()))

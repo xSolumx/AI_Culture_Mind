@@ -1,0 +1,9 @@
+# Follow-up on references to people
+
+**Research author and maintainer** — Hayden Austin · 19 December 2026
+
+In the [initial comparison](PLAN.md) the three-read model scored 1.4995 bits per speaker versus 1.3928 with word and name features removed. It did better on hard handovers, but one read also recovered these. Resetting the person alone barely changed overall loss. A plausible explanation is that word embeddings overfit 6,173 windows. Another is that adjacent speakers are a poor proxy for who is addressing whom.
+
+Run a separate follow-up with the same splits, seeds, training schedule and loss. Drop word embeddings, retain the same keyword test on previously observed names. Compare a local scorer with name matches, three reads using those features over the original transitions, and one versus three reads with a learned choice of destination. For a past exchange let the learned gate choose how much probability to send to a named third party in the earlier speech versus the observed next speaker. Exclude self and observed successor from that alternative. The speech can mention more than one other candidate, in which case share that mass equally. Require that candidate's name was visible by the time of the speech. Keep the final utterance available to the local scorer. No unobserved successor may become an edge.
+
+Test removal of the learned route, resetting each part of recurrent state, and removing name matches. Keep the original models intact. Check the same metrics on the original five plays and six [earlier](../trust/plays.py) [evaluation plays](../plan/corpus.py) never scored in this line of research, subject to scene parsing and the same 12-word overlap check. Measure all arms on those plays without refitting. Report direct-name and residual benefits separately. A benefit for the name feature alone will not justify extra retrieval steps.
