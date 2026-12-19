@@ -1,5 +1,6 @@
 """A frozen reply view, a causal dialogue encoder and a shared refinement cell."""
 
+import itertools
 import re
 
 import torch
@@ -19,7 +20,7 @@ def examples(text):
     """Return only bodies fully delimited by a following header."""
     events = turns(text)
     result = []
-    for (_, end, _), (start, _, _) in zip(events, events[1:]):
+    for (_, end, _), (start, _, _) in itertools.pairwise(events):
         body = text[end:start].rstrip()
         if end >= WINDOW and body:
             result.append((text[end - WINDOW : end], body, end))
@@ -88,7 +89,7 @@ def pooled(model, texts):
         pos = torch.arange(x.size(1), device=device)[None]
         valid = pos < lengths[:, None]
 
-        def pool(mask):
+        def pool(mask, x=x):
             return (x * mask[..., None]).sum(1) / mask.sum(1, keepdim=True)
 
         result[js] = torch.cat(

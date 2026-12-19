@@ -98,7 +98,7 @@ def evaluate(system, text, groups, external):
         trust = predict(base, p, e, w)
         mask = torch.arange(64, device="cuda")[None, :] < lengths[:, None]
 
-        def record(k, lp):
+        def record(k, lp, y=y, mask=mask, lengths=lengths):
             byte = -lp.gather(-1, y[..., None]).squeeze(-1) / math.log(2)
             values.setdefault(k, []).append((byte * mask).sum(-1) / lengths)
 
