@@ -1,0 +1,7 @@
+# Does sharing the operator repair the missing combinations?
+
+**Research author and maintainer** — Hayden Austin · 19 December 2026
+
+[Withheld phrases](GENERALIZATION.md) broke the prediction of the next verb even when the first person was correct. [RotatE](https://arxiv.org/abs/1902.10197) motivates testing a shared action on a relation space. This diagnostic uses rotations of six discrete slots. Supply their cyclic order and the fact that the first and third word select an operation on the middle word. Learn the six-way address from the middle word, two mention roles and a write gate from the other words, and which shift to apply from those same two words. Do not give the shift amounts. Learn from final-person answers on the same restricted graphs with the same optimizer, seeds and budget.
+
+Compare the cyclic action with an unrestricted six-by-six row-stochastic transition predicted from the same two words. Both share the same encoder and read machinery. The unrestricted model can express the true rule but has no constraint tying a missing row to the observed rows. Evaluate the identical observed/excluded pairs and fresh 24-step paths with distinct people. Include a deliberately wrong cyclic order as a specificity control. This discloses exactly how much prior structure was supplied. Success here cannot establish discovery of an unknown symmetry or a reason to use cyclic verb coordinates on real plays.

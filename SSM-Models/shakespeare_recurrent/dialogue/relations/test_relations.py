@@ -10,6 +10,7 @@ from .policy import Policy, edit, graphs, inputs, oracle
 from .speech import NEW, WINDOW, dataset
 from .state import Bind, accumulate
 from .stories import FORMS, VERBS, VOCAB, forks, lexicon, random_graph
+from .stress import acyclic, paired
 
 
 def book():
@@ -168,3 +169,16 @@ def test_oracle_matches_independent_dictionary():
         for expected in truth[i]:
             state = table[state]
             assert tuple(expected) == state
+
+
+def test_stress_sets():
+    rng=np.random.default_rng(321)
+    g=acyclic(rng,128,24)
+    visited=np.column_stack([g.start,oracle(g,24)[:,:,0]])
+    assert (np.diff(np.sort(visited,axis=1),axis=1)>0).all()
+    a,b=paired(rng,128)
+    assert (a.verb%2!=a.form).all()
+    assert ((b.verb%2==b.form).sum(1)==1).all()
+    x,y=oracle(a,3),oracle(b,3)
+    assert (x[:,0,0]==y[:,0,0]).all()
+    assert (x[:,0,1]!=y[:,0,1]).all()

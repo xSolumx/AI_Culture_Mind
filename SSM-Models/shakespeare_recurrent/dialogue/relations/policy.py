@@ -187,7 +187,11 @@ def test_policy(model, book):
     return {"graphs": graphs_report, "pairs": pairs, "example": example}
 
 
-def run(folder):
+def restrict(g):
+    return replace(g, form=np.where(g.form == g.verb % 2, 1 - g.form, g.form))
+
+
+def run(folder, holdout=False):
     env = environment()
     text, sha = tiny_shakespeare_bytes("train", offline=True)
     book = lexicon(bytes(text.tolist()))
@@ -202,6 +206,8 @@ def run(folder):
         for step in range(900):
             depth = 1 + step % 3
             g = graphs(rng, 64, 7)
+            if holdout:
+                g = restrict(g)
             answer = torch.as_tensor(oracle(g, depth)[:, -1, 0], device="cuda")
             out = model(*inputs(g, book, depth, "cuda"))[:, -1].sum(-1)
             loss = -out.gather(1, answer[:, None]).clamp_min(1e-15).log().mean()
@@ -217,7 +223,7 @@ def run(folder):
                         float((out.argmax(1) == answer).float().mean()),
                     ]
                 )
-        name = f"policy_{seed}"
+        name = f"holdout_{seed}" if holdout else f"policy_{seed}"
         meta = {
             "seed": seed,
             "environment": env,
@@ -228,6 +234,10 @@ def run(folder):
             "params": sum(p.numel() for p in model.parameters()),
             "sha256": save(folder, name, model),
         }
+        if holdout:
+            write_json(folder / (name + ".json"), meta)
+            print(name, curve[-1], flush=True)
+            continue
         report = test_policy(model.eval(), book)
         print(
             name, curve[-1], report["graphs"]["24"], report["pairs"]["24"], flush=True
@@ -238,4 +248,5 @@ def run(folder):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("folder", type=Path)
-    run(p.parse_args().folder)
+    p.add_argument("--holdout", action="store_true")
+    run(**vars(p.parse_args()))
