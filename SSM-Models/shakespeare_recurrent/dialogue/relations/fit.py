@@ -69,14 +69,15 @@ def score(net, dev, interventions):
     return results
 
 
-def train(folder, source, extra=False):
+def train(folder, source, extra=False, names_one=False):
     env = environment()
     folder.mkdir(parents=True, exist_ok=True)
     training, dev, vocab, sha = load(source, "cuda")
     if not (folder / "vocab.json").exists():
         write_json(folder / "vocab.json", {k.decode(): v for k, v in vocab.items()})
+    arms = {"names_one": (1, False, True)} if names_one else (EXTRA if extra else ARMS)
     for seed in SEEDS:
-        for name, config in (EXTRA if extra else ARMS).items():
+        for name, config in arms.items():
             _seed_all(seed)
             model = Exchange(len(vocab) + 2, *config).cuda()
             opt = torch.optim.AdamW(model.parameters(), lr=0.003, weight_decay=0.03)

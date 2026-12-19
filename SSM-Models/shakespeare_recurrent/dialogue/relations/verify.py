@@ -15,6 +15,7 @@ ARMS = (
     "three",
     "no_words",
     "names_local",
+    "names_one",
     "names_three",
     "route_one",
     "route_three",
@@ -32,6 +33,7 @@ def checksum(p):
 def verify(root, export):
     expected = {f"{arm}_{seed}" for arm in ARMS + SYNTH for seed in SEEDS}
     expected |= {f"more_{arm}_{seed}" for arm in ARMS for seed in SEEDS}
+    expected |= {f"reads_names_three_{seed}" for seed in SEEDS}
     expected |= {"stress", "shared", "coverage", "vocab", "discovery"}
     records = {}
     for line in (root / "SHA256SUMS").read_text().splitlines():
@@ -57,6 +59,19 @@ def verify(root, export):
                 raise ValueError("inconsistent train bytes")
             if arm in ARMS and data["more_" + key]["sha256"] != record["sha256"]:
                 raise ValueError("replication weights")
+            if arm == "names_three":
+                reads = data["reads_" + key]
+                if reads["sha256"] != record["sha256"]:
+                    raise ValueError("intervention weights")
+                for prefix in ("", "more_"):
+                    for play, p in data[prefix + key]["scores"].items():
+                        extra = reads["scores"][play]
+                        if (
+                            any(extra[k] != p[k] for k in ("sizes", "hard", "two_back"))
+                            or extra["metrics"]["intact"] != p["metrics"]["intact"]
+                        ):
+                            raise ValueError("replay mismatch")
+                        p["metrics"].update(extra["metrics"])
             if export and checksum(export / (key + ".pt")) != record["sha256"]:
                 raise ValueError("changed model " + key)
     return data
@@ -125,6 +140,9 @@ def speech(data, prefix, detail=False):
         ("three", "three/rotate_edges"),
         ("names_three", "no_words"),
         ("names_three", "names_local"),
+        ("names_three", "names_one"),
+        ("names_three", "names_three/reset_content"),
+        ("names_three", "names_three/reset_person"),
         ("route_three", "route_three/no_route"),
         ("route_three", "route_one"),
     ):
