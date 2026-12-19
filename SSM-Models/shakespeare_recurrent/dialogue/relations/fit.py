@@ -30,6 +30,8 @@ EXTRA = {
 
 
 def interventions(name):
+    if name == "anchor":
+        return ("reset_content",)
     if name == "three":
         return INTERVENTIONS
     if name == "route_three":
@@ -69,13 +71,15 @@ def score(net, dev, interventions):
     return results
 
 
-def train(folder, source, extra=False, names_one=False):
+def train(folder, source, extra=False, names_one=False, anchor=False):
     env = environment()
     folder.mkdir(parents=True, exist_ok=True)
     training, dev, vocab, sha = load(source, "cuda")
     if not (folder / "vocab.json").exists():
         write_json(folder / "vocab.json", {k.decode(): v for k, v in vocab.items()})
     arms = {"names_one": (1, False, True)} if names_one else (EXTRA if extra else ARMS)
+    if anchor:
+        arms = {"anchor": (3, False, True, False, True)}
     for seed in SEEDS:
         for name, config in arms.items():
             _seed_all(seed)

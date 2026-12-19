@@ -14,13 +14,16 @@ def third_parties(seen, hits):
 
 
 class Exchange(nn.Module):
-    def __init__(self, vocab, hops, lexical=True, names=False, reroute=False):
+    def __init__(
+        self, vocab, hops, lexical=True, names=False, reroute=False, anchored=False
+    ):
         super().__init__()
         self.hops = hops
         self.lexical = lexical
         width = 16
         self.names = names
         self.reroute = reroute
+        self.anchored = anchored
         self.words = (
             nn.Embedding(vocab, width, padding_idx=0) if lexical or not names else None
         )
@@ -108,7 +111,7 @@ class Exchange(nn.Module):
         frontier = seen[:, -1]
         routes = []
         for _ in range(self.hops):
-            if intervention in ("reset", "reset_person"):
+            if self.anchored or intervention in ("reset", "reset_person"):
                 frontier = seen[:, -1]
             if intervention in ("reset", "reset_content"):
                 query = initial

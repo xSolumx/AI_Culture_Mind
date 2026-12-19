@@ -6,6 +6,8 @@
 
 The experiments distinguish three effects that can improve a reply score. A head can adapt the frozen model to dialogue openings, retrieve useful text from earlier speech, or predict something about the next turn. Only the last would support the original claim about planning. A shared input recovered the improvement in opening loss. An adaptive read helped predict bytes, especially letters inside words. We retained the existing sampler.
 
+The [relational follow-up](../relations/README.md) leaves the planner unchanged and tests directed retrieval on [paired paths](../relations/RESULTS.md) and [real speaker changes](../relations/SPEAKERS.md).
+
 ## Run the checks
 
 From `SSM-Models`, the first command needs Python and NumPy. It reads the [recorded evidence](artifacts/SHA256SUMS) without PyTorch, GPU, original plays or checkpoints. On the local WSL setup, use the second command to verify the exported weights and reports too.

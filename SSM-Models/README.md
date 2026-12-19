@@ -14,6 +14,8 @@
 
 **Architecture audit** · [Replay the five-play controls](shakespeare_recurrent/dialogue/architecture/README.md) · [What the planner and retrieval each contribute](shakespeare_recurrent/dialogue/architecture/RESULTS.md)
 
+**Relational memory** · [Reproduce the retrieval studies](shakespeare_recurrent/dialogue/relations/README.md) · [Controlled rule recovery](shakespeare_recurrent/dialogue/relations/RESULTS.md) · [Next speakers across eleven plays](shakespeare_recurrent/dialogue/relations/SPEAKERS.md)
+
 > **Archive status.** This folder preserves the development lineage of the
 > selective rotor and triality experiments. Dated reports and preregistrations
 > state what was known when they were written; later results may supersede their

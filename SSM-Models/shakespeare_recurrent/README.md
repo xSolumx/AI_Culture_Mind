@@ -12,6 +12,8 @@ The [whole-turn planner](dialogue/plan/README.md) compares one and three refinem
 
 The [architecture audit](dialogue/architecture/RESULTS.md) tests the same planner against a constant input, a changing memory query and direct conditioning inside the second LSTM. The previous sampler remains available.
 
+The separate [relational memory study](dialogue/relations/README.md) learns what to look up next in a controlled test and measures [next-speaker prediction](dialogue/relations/SPEAKERS.md) on eleven plays.
+
 ## Run a trained model
 
 In PowerShell from the repository root, the [launcher](sample.ps1) uses Ubuntu in WSL and the exported 3,000-step weights. The [sampler](sample.py) verifies the checkpoint and model source against its JSON report. Use `-Seed 3109`, `3119` or `3137` to select the training run and `-SampleSeed` to change the draw. Temperature zero uses greedy decoding. The first example runs the base network. The second adds the optional trained suffix selector.

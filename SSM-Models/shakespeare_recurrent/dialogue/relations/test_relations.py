@@ -235,3 +235,18 @@ def test_completion_preserves_binding():
     torch.testing.assert_close(
         net(phrases)[..., 4:10].softmax(-1), new(phrases)[..., -6:].softmax(-1)
     )
+
+
+def test_anchored_state_matches_person_reset():
+    scene = [(b"ABC"[i % 3 : i % 3 + 1], b"here?") for i in range(22)]
+    b, _ = dataset([scene], {b"here": 2}, "cpu")
+    model = Exchange(3, 3, False, True, anchored=True).eval()
+    ordinary = Exchange(3, 3, False, True).eval()
+    ordinary.load_state_dict(model.state_dict())
+    torch.testing.assert_close(
+        model(*b.inputs()), ordinary(*b.inputs(), intervention="reset_person")
+    )
+    torch.testing.assert_close(
+        model(*b.inputs(), intervention="reset_content"),
+        ordinary(*b.inputs(), intervention="reset"),
+    )

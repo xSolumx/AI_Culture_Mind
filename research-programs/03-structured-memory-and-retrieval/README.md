@@ -66,6 +66,8 @@ The [whole-turn prediction study](../../SSM-Models/shakespeare_recurrent/dialogu
 
 The [architecture controls](../../SSM-Models/shakespeare_recurrent/dialogue/architecture/RESULTS.md) test constant plans, repeated prefix reads and conditioning the second LSTM. Simple overlap counts expose a shortcut even in the vocabulary-matched comparison. [Paired replay](../../SSM-Models/shakespeare_recurrent/dialogue/architecture/verify.py) keeps all seeds of each example together.
 
+[Learned relational retrieval](../../SSM-Models/shakespeare_recurrent/dialogue/relations/RESULTS.md) tests a joint person and instruction state. The [compiler](../../SSM-Models/shakespeare_recurrent/dialogue/relations/discover.py) recovers a compatible cyclic order from observed network decisions. [Speaker tests](../../SSM-Models/shakespeare_recurrent/dialogue/relations/SPEAKERS.md) measure how far those intuitions carry to natural dialogue.
+
 ### Current hybrid-memory boundary
 
 - Hybrid Memory v1.4.5 is a validated small causal learner and a validated

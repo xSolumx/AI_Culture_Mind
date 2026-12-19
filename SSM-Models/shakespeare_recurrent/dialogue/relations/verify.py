@@ -17,6 +17,7 @@ ARMS = (
     "names_local",
     "names_one",
     "names_three",
+    "anchor",
     "route_one",
     "route_three",
 )
@@ -141,6 +142,9 @@ def speech(data, prefix, detail=False):
         ("names_three", "no_words"),
         ("names_three", "names_local"),
         ("names_three", "names_one"),
+        ("anchor", "names_one"),
+        ("anchor", "names_three"),
+        ("anchor", "anchor/reset_content"),
         ("names_three", "names_three/reset_content"),
         ("names_three", "names_three/reset_person"),
         ("route_three", "route_three/no_route"),

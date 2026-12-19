@@ -10,6 +10,8 @@ The [whole-turn follow-up](plan/README.md) trains a reply planner over the froze
 
 The [five-play architecture audit](architecture/RESULTS.md) tests whether retrieval gains persist when known words point to the wrong reply. The [replay guide](architecture/README.md) includes the new constant-input and recurrent-state controls.
 
+[Recurrent relational retrieval](relations/README.md) investigates [how the next instruction is learned](relations/RESULTS.md) and [whether to change the speaker reference while reading](relations/SPEAKERS.md). These models run independently of the generator.
+
 ## Run the trained models
 
 In PowerShell from the repository root, run the [WSL launcher](sample.ps1). The first command uses error correction and the explicit turn policy. The second leaves speaker names entirely to the pointer model. The third runs the prior suffix baseline.
