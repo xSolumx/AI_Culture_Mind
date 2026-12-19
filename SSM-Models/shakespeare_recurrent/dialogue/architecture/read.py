@@ -24,12 +24,14 @@ class Read(nn.Module):
         self.register_buffer("age", torch.arange(WINDOW - 1, 0, -1).float().log())
         nn.init.zeros_(self.out.weight)
 
-    def forward(self, h, keys, values, *, adaptive):
+    def forward(self, h, keys, values, *, adaptive, mask=None):
         # h[:,0] includes the last prefix byte. All successors are visible.
         q = h if adaptive else h[:, :1]
         q = F.normalize(self.address(q), dim=-1)
         k = F.normalize(self.address(keys), dim=-1)
         scores = (q @ k.transpose(1, 2)) * self.scale.exp() - self.recency * self.age
+        if mask is not None:
+            scores = scores.masked_fill(~mask[:, None], -torch.inf)
         probs = torch.cat(
             (scores, self.skip.expand(*scores.shape[:-1], 1)), dim=-1
         ).softmax(-1)
